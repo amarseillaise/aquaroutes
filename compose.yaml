@@ -1,22 +1,22 @@
-# aquaroutes и all-maps в одной сети: aquaroutes ходит на http://all-maps:8787,
-# порт all-maps на хост не публикуется. Запуск: docker compose up -d --build
+# aquaroutes and all-maps share one network: aquaroutes calls http://all-maps:8787,
+# the all-maps port is not published on the host. Run: docker compose up -d --build
 services:
   aquaroutes:
     build: .
     env_file: .env
-    volumes: [aquaroutes-data:/data] # SQLite: станции, ручные точки, задания
+    volumes: [aquaroutes-data:/data] # SQLite: stations, manual points, jobs
     depends_on:
       all-maps:
         condition: service_healthy
     restart: unless-stopped
 
-  # Образ и секреты all-maps — из его репозитория (README all-maps, раздел Docker).
+  # The all-maps image and secrets come from its repository (all-maps README, Docker section).
   all-maps:
-    build: ${ALL_MAPS_DIR:?задайте в .env путь к репозиторию all-maps}
+    build: ${ALL_MAPS_DIR:?set ALL_MAPS_DIR in .env to the all-maps repository path}
     env_file: ${ALL_MAPS_DIR}/.env
-    volumes: [all-maps-data:/data] # суточные счётчики квот Яндекса, без тома сбрасываются
+    volumes: [all-maps-data:/data] # daily Yandex quota counters; reset without the volume
     healthcheck:
-      # Любой HTTP-ответ, даже 401 без токена, значит, что сервер слушает.
+      # Any HTTP response, even 401 without a token, means the server is listening.
       test: ["CMD", "bun", "-e", "await fetch('http://127.0.0.1:8787/v1/status')"]
       interval: 5s
       timeout: 3s

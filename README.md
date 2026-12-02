@@ -1,20 +1,20 @@
 # aquaroutes
 
-Telegram-бот водителя: PDF «Накладной на перевозку» из 1С → оптимальный маршрут (PDF с QR-кодами), порядок погрузки и ссылки на Яндекс.Карты. Спецификация — [SPEC.md](SPEC.md).
+A Telegram bot for a delivery driver: a 1C "Накладная на перевозку" (transport invoice) PDF in — an optimal route PDF with QR codes, the pallet loading order and Yandex Maps links out. Specification (in Russian): [SPEC.md](SPEC.md).
 
-Маршрут строит отдельный сервис [all-maps](https://github.com/amarseillaise/all-maps-mcp); требования к нему — [docs/all-maps-api.md](docs/all-maps-api.md).
+Routes are built by the separate [all-maps](https://github.com/amarseillaise/all-maps-mcp) service; the requirements for it are in [docs/all-maps-api.md](docs/all-maps-api.md).
 
-## Запуск
+## Running
 
-1. Склонировать all-maps рядом и заполнить его `.env` (README all-maps).
-2. `cp .env.example .env` и заполнить: `ALL_MAPS_DIR`, `ALLMAPS_TOKEN` (тот же, что `MAPS_MCP_HTTP_TOKEN` у all-maps), `TELEGRAM_TOKEN`, `TELEGRAM_ALLOWED_IDS`.
+1. Clone all-maps next to this repository and fill in its `.env` (see the all-maps README).
+2. `cp .env.example .env` and fill in `ALL_MAPS_DIR`, `ALLMAPS_TOKEN` (the same as `MAPS_MCP_HTTP_TOKEN` of all-maps), `TELEGRAM_TOKEN` and `TELEGRAM_ALLOWED_IDS`.
 3. `docker compose up -d --build`
 
-При первом запуске в пустую базу загружаются стартовые данные: 8604 АЗС и справочник ручных точек.
+On first start an empty database is loaded with the seed data: 8604 fuel stations and the known unbranded points.
 
-## Тесты
+## Tests
 
 ```sh
 go test ./...
-go test -tags examples ./internal/...   # реальные накладные routes-examples/*.pdf — в git их нет, без них набор падает
+go test -tags examples ./internal/...   # real invoices routes-examples/*.pdf — not in git; the suite fails without them
 ```
