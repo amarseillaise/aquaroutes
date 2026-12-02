@@ -1,0 +1,399 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aquaroutes/internal/geo"
+	"aquaroutes/internal/invoice"
+	"aquaroutes/internal/maps"
+	"aquaroutes/internal/station"
+	"aquaroutes/internal/store"
+)
+
+var depot = geo.Point{Lat: 55.477931, Lon: 37.729563}
+
+// fakeMaps — all-maps: маршрут в обратном порядке точек, по 1 км и 60 с на отрезок.
+type fakeMaps struct {
+	mu        sync.Mutex
+	starts    int
+	stops     [][]maps.Stop
+	notFound  int           // сколько первых опросов ответить not_found
+	failOnce  *maps.Failure // первый расчёт — ошибка
+	down      error         // опрос всегда с ошибкой
+	searchErr error
+}
+
+func (f *fakeMaps) StartOptimize(_ context.Context, d geo.Point, stops []maps.Stop, truckT float64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if d != depot || truckT != 10 {
+		return "", fmt.Errorf("депо %v, грузовик %v", d, truckT)
+	}
+	f.starts++
+	f.stops = append(f.stops, stops)
+	return fmt.Sprintf("t%d", f.starts), nil
+}
+
+func (f *fakeMaps) Task(_ context.Context, taskID string) (maps.TaskState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down != nil {
+		return maps.TaskState{}, f.down
+	}
+	if f.notFound > 0 {
+		f.notFound--
+		return maps.TaskState{}, maps.ErrTaskNotFound
+	}
+	if f.failOnce != nil {
+		fl := f.failOnce
+		f.failOnce = nil
+		return maps.TaskState{Failed: fl}, nil
+	}
+	stops := f.stops[len(f.stops)-1]
+	r := &maps.Route{Attribution: "© участники OpenStreetMap"}
+	prev := "depot"
+	for i := len(stops) - 1; i >= 0; i-- {
+		r.Order = append(r.Order, stops[i].ID)
+		r.Legs = append(r.Legs, maps.Leg{From: prev, To: stops[i].ID, DistanceM: 1000, DurationS: 60})
+		prev = stops[i].ID
+	}
+	r.Legs = append(r.Legs, maps.Leg{From: prev, To: "depot", DistanceM: 1000, DurationS: 60})
+	r.DistanceM, r.DurationS = 1000*len(r.Legs), 60*len(r.Legs)
+	return maps.TaskState{Route: r}, nil
+}
+
+func (f *fakeMaps) RouteLinks(_ context.Context, pts []geo.Point) ([]maps.Link, error) {
+	if pts[0] != depot || pts[len(pts)-1] != depot {
+		return nil, errors.New("ссылки: депо не в начале и не в конце")
+	}
+	if len(pts) <= 20 {
+		return []maps.Link{{URL: "https://yandex.ru/maps/?rtext=all", From: 0, To: len(pts) - 1}}, nil
+	}
+	return []maps.Link{{URL: "https://yandex.ru/maps/?rtext=a", From: 0, To: 19}, {URL: "https://yandex.ru/maps/?rtext=b", From: 19, To: len(pts) - 1}}, nil
+}
+
+func (f *fakeMaps) SearchLink(_ context.Context, text string) (string, error) {
+	if f.searchErr != nil {
+		return "", f.searchErr
+	}
+	return "https://yandex.ru/maps/?text=" + text, nil
+}
+
+type env struct {
+	svc     *Service
+	st      *store.Store
+	maps    *fakeMaps
+	fetches map[string]int
+	views   chan View
+}
+
+func setup(t *testing.T, sources map[string]func() ([]station.Station, error)) *env {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	seed := []station.Station{
+		{Brand: station.LK, Region: 69, Num: "69473", Lat: 56.93, Lon: 36.01, Addr: "Тверь"},
+		{Brand: station.GPN, Region: 50, Num: "253", Lat: 54.73, Lon: 38.15},
+		{Brand: station.GPN, Region: 77, Num: "253", Lat: 55.60, Lon: 37.50}, // тот же номер в Москве
+	}
+	manual := []store.Manual{{AddrKey: station.AddrKey("142850, Московская обл, Малино п, АЗС ()"), Addr: "142850, Московская обл, Малино п, АЗС ()",
+		Recipient: "Север Снаб=ООО", Lat: 55.11, Lon: 38.17, Src: station.SrcSeed}}
+	if _, err := st.SeedIfEmpty(ctx, seed, manual); err != nil {
+		t.Fatal(err)
+	}
+	rb, err := os.ReadFile("../../data/seed/regions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := station.LoadRegions(rb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{st: st, maps: &fakeMaps{}, fetches: map[string]int{}, views: make(chan View, 10)}
+	src := map[string]Source{}
+	for brand, fn := range sources {
+		src[brand] = func(context.Context) ([]station.Station, error) { e.fetches[brand]++; return fn() }
+	}
+	e.svc = New(Config{Depot: depot, TruckT: 10, PollInterval: time.Millisecond}, st, e.maps, regions, src)
+	e.svc.Subscribe(func(v View) { e.views <- v })
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { e.svc.Run(runCtx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return e
+}
+
+func (e *env) next(t *testing.T) View {
+	t.Helper()
+	select {
+	case v := <-e.views:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatal("нет уведомления от воркера")
+		return View{}
+	}
+}
+
+func doc(no string, rows ...[2]string) *invoice.Document {
+	d := &invoice.Document{Driver: "Иванов И. И.", Invoices: []invoice.Invoice{{No: no, Date: "04.11.2026"}}}
+	for i, r := range rows {
+		d.Invoices[0].Rows = append(d.Invoices[0].Rows, invoice.Row{N: i + 1, Recipient: r[0], Address: r[1], Phone: "8-900", Places: 1, Mass: 1})
+	}
+	return d
+}
+
+var (
+	lk     = [2]string{"Лукойл 69473 пн, чт Кл", "Тверская обл, Калининский р-н, Александровка д"}
+	gpn253 = [2]string{"Газпромнефть-центр=253", "117588, Московская обл, Каширский р-н, ФАД - М4 \"Дон\", 127км + 600 м (слева) ()"}
+	sever  = [2]string{"Север Снаб=ООО", "142850, Московская обл,  Малино п, АЗС ()"}
+	rnNew  = [2]string{"РН-Тверь АЗC №4", "Тверская обл, Тверь г, Ореховая ул"}
+	gpnNew = [2]string{"Газпромнефть-центр=999", "Московская обл, Трасса М-11, 75 км ( справа), АЗС ()"}
+	franch = [2]string{"СПАРТИВЕНТО=ООО №12485( Франшиза ГПН)", "Москва г, пос. Щаповское, д. Троицкое, дом № 2Б ()"}
+)
+
+// Точки находятся по базе, справочнику и свежему списку бренда; маршрут строится; повтор — из кэша.
+func TestCreateRouteAndCache(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, map[string]func() ([]station.Station, error){
+		station.RN: func() ([]station.Station, error) {
+			return []station.Station{{Brand: station.RN, Region: 69, Num: "4", Lat: 56.85, Lon: 35.90}}, nil
+		},
+	})
+	d := doc("100", lk, gpn253, sever, rnNew, lk) // строка с тем же адресом — та же точка
+	v, err := e.svc.create(ctx, "tg:1", d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Status != store.Running || v.Question != nil {
+		t.Fatalf("все точки определены, ожидалось running: %+v", v)
+	}
+	if e.fetches[station.RN] != 1 {
+		t.Fatalf("список Роснефти скачан %d раз", e.fetches[station.RN])
+	}
+	done := e.next(t)
+	if done.Status != store.Done || done.Output == nil {
+		t.Fatalf("итог %+v", done)
+	}
+	stops := e.maps.stops[0]
+	if len(stops) != 4 || stops[1].Lat != 54.73 { // ГПН-253 из области, а не московская
+		t.Fatalf("точки в all-maps %+v", stops)
+	}
+	out := done.Output
+	// Маршрут фейка — обратный порядок: первой едем к РН №4, последней — к Лукойлу.
+	if !strings.HasPrefix(out.Loading, "Погрузка — Накладная № 100 от 04.11.2026. Первой грузится последняя точка маршрута:\n4. Лукойл 69473") {
+		t.Errorf("погрузка:\n%s", out.Loading)
+	}
+	if !strings.Contains(out.Links, "https://yandex.ru/maps/?rtext=all") || out.FileName != "Маршрут 04.11.2026.pdf" || len(out.PDF) < 1000 {
+		t.Errorf("выходы: %q %q %d", out.Links, out.FileName, len(out.PDF))
+	}
+	if out.Summary != "Накладная № 100 от 04.11.2026: 4 точки, 5,0 км, 5 мин" {
+		t.Errorf("сводка %q", out.Summary)
+	}
+
+	again, err := e.svc.create(ctx, "tg:1", doc("100", lk, gpn253, sever, rnNew, lk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Status != store.Done || again.CachedAt.IsZero() || again.JobID != done.JobID || e.maps.starts != 1 {
+		t.Fatalf("повтор не из кэша: %+v, расчётов %d", again, e.maps.starts)
+	}
+}
+
+// Вопросы по одной точке: проверка ответа, сохранение координат, пропуск — «Вне маршрута».
+func TestQuestions(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	v, err := e.svc.create(ctx, "tg:1", doc("200", gpnNew, lk, franch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := v.Question
+	if v.Status != store.NeedsInput || q == nil || q.Seq != 1 || q.Index != 1 || q.Total != 2 {
+		t.Fatalf("первый вопрос: %+v %+v", v, q)
+	}
+	if !strings.Contains(q.Reason, "АЗС Газпромнефть №999 нет в базе (список Газпромнефть не обновляется).") || !strings.HasPrefix(q.SearchURL, "https://yandex.ru/maps/?text=") {
+		t.Fatalf("вопрос: %+v", q)
+	}
+	if p, _ := e.svc.Pending(ctx, "tg:1"); p == nil || p.Question.Seq != 1 {
+		t.Fatalf("ждущее задание: %+v", p)
+	}
+
+	var ie *InputError
+	if _, err := e.svc.Answer(ctx, v.JobID, 1, Answer{Point: geo.Point{Lat: 43.1, Lon: 131.9}}); !errors.As(err, &ie) || !strings.Contains(ie.Msg, "дальше 1000 км") {
+		t.Fatalf("Владивосток принят: %v", err)
+	}
+	if _, err := e.svc.Answer(ctx, v.JobID, 3, Answer{Skip: true}); !errors.As(err, &ie) {
+		t.Fatalf("ответ не на тот вопрос принят: %v", err)
+	}
+	v, err = e.svc.Answer(ctx, v.JobID, 1, Answer{Point: geo.Point{Lat: 56.2037, Lon: 36.8238}})
+	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Index != 2 || v.Question.Reason != "Точка без бренда, её нет в справочнике." {
+		t.Fatalf("второй вопрос: %+v %v", v.Question, err)
+	}
+	v, err = e.svc.Answer(ctx, v.JobID, 3, Answer{Skip: true})
+	if err != nil || v.Status != store.Running {
+		t.Fatalf("после пропуска: %+v %v", v, err)
+	}
+	done := e.next(t)
+	if done.Status != store.Done || !strings.Contains(done.Output.Loading, "Вне маршрута:\n• СПАРТИВЕНТО") || len(e.maps.stops[0]) != 2 {
+		t.Fatalf("итог %+v", done)
+	}
+
+	// Координаты водителя сохранены: в другой накладной ГПН-999 не спрашиваем, пропущенную — спросим.
+	v, err = e.svc.create(ctx, "tg:1", doc("201", gpnNew, franch))
+	if err != nil || v.Question == nil || v.Question.Seq != 2 || v.Question.Total != 1 {
+		t.Fatalf("новая накладная: %+v %v", v, err)
+	}
+}
+
+func TestParseAnswer(t *testing.T) {
+	if a, err := ParseAnswer(" Пропустить "); err != nil || !a.Skip {
+		t.Errorf("пропуск: %+v %v", a, err)
+	}
+	if a, err := ParseAnswer("55.123456, 37.123456"); err != nil || a.Point != (geo.Point{Lat: 55.123456, Lon: 37.123456}) {
+		t.Errorf("координаты: %+v %v", a, err)
+	}
+	var ie *InputError
+	if _, err := ParseAnswer("Тверь, Ореховая 120"); !errors.As(err, &ie) {
+		t.Errorf("адрес принят: %v", err)
+	}
+}
+
+func TestSourceFailureReason(t *testing.T) {
+	e := setup(t, map[string]func() ([]station.Station, error){
+		station.RN: func() ([]station.Station, error) { return nil, errors.New("rn: HTTP 503") },
+	})
+	v, err := e.svc.create(context.Background(), "tg:1", doc("300", rnNew))
+	if err != nil || v.Question == nil || !strings.Contains(v.Question.Reason, "свежий список не скачался: rn: HTTP 503") {
+		t.Fatalf("%+v %v", v.Question, err)
+	}
+}
+
+// all-maps потерял задачу → тот же запрос заново.
+func TestTaskNotFoundResubmits(t *testing.T) {
+	e := setup(t, nil)
+	e.maps.notFound = 1
+	if _, err := e.svc.create(context.Background(), "tg:1", doc("400", lk)); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.next(t); v.Status != store.Done || e.maps.starts != 2 {
+		t.Fatalf("%+v, расчётов %d", v, e.maps.starts)
+	}
+}
+
+// Ошибка по конкретной точке — водителю на проверку координат, затем маршрут.
+func TestPointFailureReasks(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	e.maps.failOnce = &maps.Failure{Code: "no_route", Message: "До точки нет пути.", PointIDs: []string{"p2"}}
+	if _, err := e.svc.create(ctx, "tg:1", doc("500", lk, gpn253)); err != nil {
+		t.Fatal(err)
+	}
+	v := e.next(t)
+	if v.Status != store.NeedsInput || v.Question == nil || v.Question.Seq != 2 || !strings.Contains(v.Question.Reason, "no_route") {
+		t.Fatalf("переспрос: %+v %+v", v, v.Question)
+	}
+	if _, err := e.svc.Answer(ctx, v.JobID, 2, Answer{Point: geo.Point{Lat: 54.74, Lon: 38.16}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.next(t); v.Status != store.Done {
+		t.Fatalf("%+v", v)
+	}
+	// Введённые координаты важнее списка: в следующий раз ГПН-253 берётся от водителя.
+	got, _ := e.st.Stations(ctx, station.GPN, "253", station.Zone(50))
+	if c, n := station.Match(got, 50); n != 1 || c.Lat != 54.74 {
+		t.Fatalf("станция после ввода водителя: %+v %d", c, n)
+	}
+}
+
+func TestAllMapsDown(t *testing.T) {
+	e := setup(t, nil)
+	e.maps.down = errors.New("connection refused")
+	if _, err := e.svc.create(context.Background(), "tg:1", doc("600", lk)); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.next(t); v.Status != store.Failed || !strings.Contains(v.Error, "all-maps недоступен: connection refused") {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestSearchLinkDownFailsJob(t *testing.T) {
+	e := setup(t, nil)
+	e.maps.searchErr = errors.New("connection refused")
+	v, err := e.svc.create(context.Background(), "tg:1", doc("650", gpnNew))
+	if err != nil || v.Status != store.Failed || !strings.Contains(v.Error, "ссылку поиска") {
+		t.Fatalf("%+v %v", v, err)
+	}
+}
+
+// После перезапуска воркер продолжает опрос уже поставленной задачи, не ставя новую.
+func TestResumeRunning(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	e.maps.stops = [][]maps.Stop{{{ID: "p1", Point: geo.Point{Lat: 56.93, Lon: 36.01}}}}
+	// Задание, которое до перезапуска уже стояло в all-maps: running с task_id.
+	id, err := e.st.CreateJob(ctx, store.Job{Owner: "tg:1", Status: store.NeedsInput, Fingerprint: "fp", Doc: `{"Invoices":[{"No":"700","Date":"04.11.2026"}],"Driver":"И"}`},
+		[]store.Point{{Seq: 1, Recipient: lk[0], Address: lk[1], State: store.Resolved, Lat: 56.93, Lon: 36.01}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SetTask(ctx, id, "t-before-restart"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SetStatus(ctx, id, store.Running, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.wakeWorker()
+	if v := e.next(t); v.Status != store.Done || v.JobID != id || e.maps.starts != 0 {
+		t.Fatalf("%+v, новых расчётов %d", v, e.maps.starts)
+	}
+}
+
+func TestNewInvoiceReplacesWaiting(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	a, _ := e.svc.create(ctx, "tg:1", doc("800", gpnNew))
+	b, _ := e.svc.create(ctx, "tg:1", doc("801", franch))
+	j, _, _ := e.st.Job(ctx, a.JobID)
+	if j.Status != store.Failed || j.Error != "Заменено новой накладной." || b.Status != store.NeedsInput {
+		t.Fatalf("старое %+v, новое %+v", j, b)
+	}
+	if _, err := e.svc.Answer(ctx, a.JobID, 1, Answer{Skip: true}); err == nil {
+		t.Fatal("ответ закрытому заданию принят")
+	}
+}
+
+func TestLimits(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	v, _ := e.svc.create(ctx, "tg:1", doc("900", franch))
+	if v, _ = e.svc.Answer(ctx, v.JobID, 1, Answer{Skip: true}); v.Status != store.Failed || !strings.Contains(v.Error, "Все точки пропущены") {
+		t.Fatalf("все пропущены: %+v", v)
+	}
+	var rows [][2]string
+	for i := 0; i < MaxStops+1; i++ {
+		rows = append(rows, [2]string{"Лукойл 69473", fmt.Sprintf("Тверская обл, дом %d", i)})
+	}
+	if v, _ := e.svc.create(ctx, "tg:1", doc("901", rows...)); v.Status != store.Failed || !strings.Contains(v.Error, "Точек в маршруте 31") {
+		t.Fatalf("больше 30: %+v", v)
+	}
+}
+
+func TestCreateRejectsNonInvoice(t *testing.T) {
+	e := setup(t, nil)
+	v, err := e.svc.Create(context.Background(), "tg:1", []byte("not a pdf"))
+	if err != nil || v.Status != store.Failed || v.JobID != 0 || !strings.HasPrefix(v.Error, "Это не похоже на «Накладную на перевозку» 1С") {
+		t.Fatalf("%+v %v", v, err)
+	}
+}
