@@ -56,6 +56,7 @@ var (
 	reDriver = regexp.MustCompile(`^Водитель : (.+)$`)
 	reRashod = regexp.MustCompile(`^Расход № \d+ от \d\d\.\d\d\.\d{4} г\.$`)
 	reSpace  = regexp.MustCompile(`\s+`)
+	reEmpty  = regexp.MustCompile(`(\s*\(\s*\))+$`) // empty parentheses 1C appends to addresses: "…, АЗС ()"
 )
 
 // Parse parses a PDF. A document of another form is an error naming the page and the reason.
@@ -202,7 +203,8 @@ func near(a, b float64) bool { return math.Abs(a-b) < eps }
 
 // text is the cell text: lines from top to bottom, joined without a separator
 // (when 1C wraps at a space it keeps the space at the end of the line, when it wraps
-// inside a word there is none), whitespace collapsed.
+// inside a word there is none), whitespace collapsed, empty parentheses at the end removed:
+// with them Yandex Maps does not find an address unambiguously.
 func (c Cell) text() string {
 	runs := append([]Run(nil), c.Runs...)
 	sort.SliceStable(runs, func(i, j int) bool {
@@ -215,7 +217,7 @@ func (c Cell) text() string {
 	for _, r := range runs {
 		b.WriteString(r.S)
 	}
-	return strings.TrimSpace(reSpace.ReplaceAllString(b.String(), " "))
+	return reEmpty.ReplaceAllString(strings.TrimSpace(reSpace.ReplaceAllString(b.String(), " ")), "")
 }
 
 // number — «1 288,002» → 1288.002.
