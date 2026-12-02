@@ -1,0 +1,117 @@
+// Package allmaps — HTTP-клиент к all-maps. Контракт — docs/all-maps-api.md.
+package allmaps
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+type Client struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+func New(base, token string) *Client {
+	return &Client{base: base, token: token, http: &http.Client{Timeout: 30 * time.Second}}
+}
+
+// Error — ошибка all-maps. Контракт — Code; Status — HTTP-код ответа.
+type Error struct {
+	Status   int      `json:"-"`
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Hint     string   `json:"hint"`
+	PointIDs []string `json:"point_ids"`
+}
+
+func (e *Error) Error() string {
+	s := fmt.Sprintf("%s (HTTP %d): %s", e.Code, e.Status, e.Message)
+	if e.Hint != "" {
+		s += " " + e.Hint
+	}
+	return s
+}
+
+type Status struct {
+	Tools []ToolStatus `json:"tools"`
+}
+
+type ToolStatus struct {
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason"`
+}
+
+// Status — GET /v1/status: какие инструменты доступны.
+func (c *Client) Status(ctx context.Context) (Status, error) {
+	var s Status
+	return s, c.do(ctx, http.MethodGet, "/v1/status", nil, &s)
+}
+
+// Required — инструменты all-maps, без которых aquaroutes не работает.
+// task_status отдельно не значится: он есть, когда есть route_optimize.
+var Required = []string{"route_optimize", "route_links", "maps_link"}
+
+// CheckTools возвращает nil, если все нужные инструменты доступны, иначе — что и почему нет.
+func CheckTools(s Status, required []string) error {
+	byName := make(map[string]ToolStatus, len(s.Tools))
+	for _, t := range s.Tools {
+		byName[t.Name] = t
+	}
+	var errs []error
+	for _, name := range required {
+		t, ok := byName[name]
+		switch {
+		case !ok:
+			errs = append(errs, fmt.Errorf("инструмента %s нет", name))
+		case !t.Available:
+			errs = append(errs, fmt.Errorf("инструмент %s недоступен: %s", name, t.Reason))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error *Error `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&e); err != nil || e.Error == nil {
+			return fmt.Errorf("%s %s: HTTP %d без тела ошибки all-maps", method, path, resp.StatusCode)
+		}
+		e.Error.Status = resp.StatusCode
+		return e.Error
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("%s %s: разбор ответа: %w", method, path, err)
+	}
+	return nil
+}

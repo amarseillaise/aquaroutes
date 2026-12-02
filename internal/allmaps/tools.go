@@ -1,0 +1,131 @@
+package allmaps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"aquaroutes/internal/geo"
+	"aquaroutes/internal/maps"
+)
+
+var _ maps.Maps = (*Client)(nil)
+
+type stopJSON struct {
+	ID  string  `json:"id"`
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+}
+
+// StartOptimize — POST /v1/route_optimize: старт асинхронной задачи, ответ 202 с task_id.
+func (c *Client) StartOptimize(ctx context.Context, depot geo.Point, stops []maps.Stop, truckT float64) (string, error) {
+	body := struct {
+		Depot  geo.Point  `json:"depot"`
+		Points []stopJSON `json:"points"`
+		Mode   string     `json:"mode"`
+		Truck  struct {
+			WeightT float64 `json:"weight_t"`
+		} `json:"truck"`
+	}{Depot: depot, Mode: "truck"}
+	body.Truck.WeightT = truckT
+	for _, s := range stops {
+		body.Points = append(body.Points, stopJSON{s.ID, s.Lat, s.Lon})
+	}
+	var out struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/route_optimize", body, &out); err != nil {
+		return "", err
+	}
+	if out.TaskID == "" {
+		return "", fmt.Errorf("POST /v1/route_optimize: в ответе нет task_id")
+	}
+	return out.TaskID, nil
+}
+
+// Task — POST /v1/task_status.
+func (c *Client) Task(ctx context.Context, taskID string) (maps.TaskState, error) {
+	var out struct {
+		Status string `json:"status"`
+		Result *struct {
+			Order []string `json:"order"`
+			Legs  []struct {
+				From      string `json:"from"`
+				To        string `json:"to"`
+				DistanceM int    `json:"distance_m"`
+				DurationS int    `json:"duration_s"`
+			} `json:"legs"`
+			Total struct {
+				DistanceM int `json:"distance_m"`
+				DurationS int `json:"duration_s"`
+			} `json:"total"`
+			Attribution string `json:"attribution"`
+		} `json:"result"`
+		Error *Error `json:"error"`
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/task_status", map[string]string{"task_id": taskID}, &out)
+	var e *Error
+	if errors.As(err, &e) && e.Code == "not_found" {
+		return maps.TaskState{}, fmt.Errorf("%w: %s", maps.ErrTaskNotFound, e.Message)
+	}
+	if err != nil {
+		return maps.TaskState{}, err
+	}
+	switch out.Status {
+	case "working":
+		return maps.TaskState{}, nil
+	case "failed":
+		if out.Error == nil {
+			return maps.TaskState{}, fmt.Errorf("task_status: failed без error")
+		}
+		return maps.TaskState{Failed: &maps.Failure{Code: out.Error.Code, Message: out.Error.Message, Hint: out.Error.Hint, PointIDs: out.Error.PointIDs}}, nil
+	case "completed":
+		r := out.Result
+		if r == nil || len(r.Legs) != len(r.Order)+1 {
+			return maps.TaskState{}, fmt.Errorf("task_status: неполный result")
+		}
+		route := &maps.Route{Order: r.Order, DistanceM: r.Total.DistanceM, DurationS: r.Total.DurationS, Attribution: r.Attribution}
+		for _, l := range r.Legs {
+			route.Legs = append(route.Legs, maps.Leg{From: l.From, To: l.To, DistanceM: l.DistanceM, DurationS: l.DurationS})
+		}
+		return maps.TaskState{Route: route}, nil
+	}
+	return maps.TaskState{}, fmt.Errorf("task_status: неизвестный статус %q", out.Status)
+}
+
+// RouteLinks — POST /v1/route_links: ссылки на маршрут частями по max_points_per_link.
+func (c *Client) RouteLinks(ctx context.Context, points []geo.Point) ([]maps.Link, error) {
+	var out struct {
+		Links []struct {
+			URL       string `json:"url"`
+			FromIndex int    `json:"from_index"`
+			ToIndex   int    `json:"to_index"`
+		} `json:"links"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/route_links", map[string]any{"points": points}, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Links) == 0 {
+		return nil, fmt.Errorf("route_links: пустой ответ")
+	}
+	links := make([]maps.Link, len(out.Links))
+	for i, l := range out.Links {
+		links[i] = maps.Link{URL: l.URL, From: l.FromIndex, To: l.ToIndex}
+	}
+	return links, nil
+}
+
+// SearchLink — POST /v1/maps_link с action «search»: ссылка на поиск адреса.
+func (c *Client) SearchLink(ctx context.Context, text string) (string, error) {
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/maps_link", map[string]string{"action": "search", "text": text}, &out); err != nil {
+		return "", err
+	}
+	if out.URL == "" {
+		return "", fmt.Errorf("maps_link: в ответе нет url")
+	}
+	return out.URL, nil
+}
