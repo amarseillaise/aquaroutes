@@ -253,7 +253,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := v.Question
-	if v.Status != store.NeedsInput || q == nil || q.Seq != 1 || q.Index != 1 || q.Total != 2 {
+	if v.Status != store.NeedsInput || q == nil || q.Seq != 1 {
 		t.Fatalf("первый вопрос: %+v %+v", v, q)
 	}
 	if !strings.Contains(q.Reason, "АЗС Газпромнефть №999 нет в базе (список Газпромнефть не обновляется).") || !strings.HasPrefix(q.SearchURL, "https://yandex.ru/maps/?text=") {
@@ -271,7 +271,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("ответ не на тот вопрос принят: %v", err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 1, Answer{Point: geo.Point{Lat: 56.2037, Lon: 36.8238}})
-	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Index != 2 || v.Question.Reason != "Точка без бренда, её нет в справочнике." {
+	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Reason != "Точка без бренда, её нет в справочнике." {
 		t.Fatalf("второй вопрос: %+v %v", v.Question, err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 3, Answer{Skip: true})
@@ -285,7 +285,7 @@ func TestQuestions(t *testing.T) {
 
 	// Driver coordinates are saved: another invoice does not ask about GPN-999 again, but asks about the skipped point.
 	v, err = e.svc.create(ctx, "tg:1", doc("201", gpnNew, franch))
-	if err != nil || v.Question == nil || v.Question.Seq != 2 || v.Question.Total != 1 {
+	if err != nil || v.Question == nil || v.Question.Seq != 2 {
 		t.Fatalf("новая накладная: %+v %v", v, err)
 	}
 }

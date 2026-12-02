@@ -71,9 +71,8 @@ type View struct {
 type Question struct {
 	JobID                              int64
 	Seq                                int
-	Index, Total                       int // question number and how many points needed clarification
 	Recipient, Address, Phone, Comment string
-	Reason                             string
+	Reason                             string // why the point was not found; kept in the job for diagnostics
 	SearchURL                          string
 }
 
@@ -409,15 +408,6 @@ func (s *Service) present(ctx context.Context, id int64) (View, error) {
 			return View{}, fmt.Errorf("задание %d ждёт ответа, но вопросов нет", id)
 		}
 		q := &Question{JobID: j.ID, Seq: cur.Seq, Recipient: cur.Recipient, Address: cur.Address, Phone: cur.Phone, Comment: cur.Comment, Reason: cur.Reason}
-		for _, p := range pts {
-			if p.Reason != "" {
-				q.Total++
-				if p.State != store.Pending {
-					q.Index++
-				}
-			}
-		}
-		q.Index++
 		if q.SearchURL, err = s.maps.SearchLink(ctx, cur.Address); err != nil {
 			msg := "all-maps не дал ссылку поиска: " + err.Error()
 			if err := s.store.SetStatus(ctx, id, store.Failed, msg); err != nil {

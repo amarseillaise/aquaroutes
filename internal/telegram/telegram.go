@@ -226,14 +226,14 @@ func (a *Adapter) reply(ctx context.Context, chat int64, v core.View, err error)
 
 func (a *Adapter) question(ctx context.Context, chat int64, q *core.Question) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Нужны координаты точки (%d из %d):\n%s\n%s\n", q.Index, q.Total, q.Recipient, q.Address)
+	fmt.Fprintf(&b, "Укажите координаты точки:\n\n%s\n%s\n", q.Recipient, q.Address)
 	if q.Phone != "" {
 		fmt.Fprintf(&b, "Телефон: %s\n", q.Phone)
 	}
 	if q.Comment != "" {
 		fmt.Fprintf(&b, "Комментарий: %s\n", q.Comment)
 	}
-	fmt.Fprintf(&b, "\n%s\n\nПришлите координаты в виде 55.123456, 37.123456 или нажмите «Пропустить».", q.Reason)
+	b.WriteString("\nПришлите координаты в виде 55.123456, 37.123456 или нажмите «Пропустить», тогда точка будет исключена из маршрута.")
 	kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
 		{{Text: "Найти на Яндекс.Картах", URL: q.SearchURL}},
 		{{Text: "Пропустить", CallbackData: skipData(q.JobID, q.Seq)}},

@@ -64,7 +64,7 @@ func TestRealBotClient(t *testing.T) {
 	mu.Lock()
 	q := strings.Join(calls["sendMessage"], "\n")
 	mu.Unlock()
-	if !strings.Contains(q, "Нужны координаты точки (1 из 2)") || !strings.Contains(q, `"callback_data":"skip:7:2"`) {
+	if !strings.Contains(q, "Укажите координаты точки:") || !strings.Contains(q, `"callback_data":"skip:7:2"`) {
 		t.Fatalf("вопрос:\n%s", q)
 	}
 

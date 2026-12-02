@@ -91,7 +91,7 @@ func msg(from int64, text string, doc *models.Document) *models.Update {
 	return &models.Update{Message: &models.Message{From: &models.User{ID: from}, Chat: models.Chat{ID: from}, Text: text, Document: doc}}
 }
 
-var question = &core.Question{JobID: 7, Seq: 2, Index: 1, Total: 2, Recipient: "Газпромнефть-центр=999", Address: "Трасса М-11",
+var question = &core.Question{JobID: 7, Seq: 2, Recipient: "Газпромнефть-центр=999", Address: "Трасса М-11",
 	Phone: "8-900", Reason: "Нет в базе.", SearchURL: "https://yandex.ru/maps/?text=x"}
 
 func TestAccess(t *testing.T) {
@@ -110,7 +110,7 @@ func TestPDFToQuestion(t *testing.T) {
 	if len(c.created) != 1 || c.created[0] != "tg:42|%PDF-test" {
 		t.Fatalf("создано %v", c.created)
 	}
-	if len(api.out) != 1 || !strings.Contains(api.out[0].text, "Нужны координаты точки (1 из 2):\nГазпромнефть-центр=999\nТрасса М-11\nТелефон: 8-900\n\nНет в базе.") {
+	if len(api.out) != 1 || api.out[0].text != "Укажите координаты точки:\n\nГазпромнефть-центр=999\nТрасса М-11\nТелефон: 8-900\n\nПришлите координаты в виде 55.123456, 37.123456 или нажмите «Пропустить», тогда точка будет исключена из маршрута." {
 		t.Fatalf("вопрос %+v", api.out)
 	}
 	kb := api.out[0].kb.(*models.InlineKeyboardMarkup)
@@ -135,7 +135,7 @@ func TestAnswers(t *testing.T) {
 	a, api := setup(t, c)
 
 	a.Handle(ctx, nil, msg(42, "Трасса М-11, 75 км", nil)) // an address instead of coordinates
-	if len(c.answers) != 0 || !strings.HasPrefix(api.out[0].text, "нужны координаты в виде") || !strings.Contains(api.out[1].text, "Нужны координаты точки") {
+	if len(c.answers) != 0 || !strings.HasPrefix(api.out[0].text, "нужны координаты в виде") || !strings.Contains(api.out[1].text, "Укажите координаты точки") {
 		t.Fatalf("адрес принят или вопрос не повторён: %v %+v", c.answers, api.out)
 	}
 
