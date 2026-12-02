@@ -1,0 +1,15 @@
+# служебное состояние Claude Code
+.claude/.cc-writes/
+**/.claude/.cc-writes/
+.claude/settings.local.json
+
+# секреты и локальные данные
+.env
+*.db
+*.db-*
+
+# ресёрч и спайки — только локально
+research/
+
+# накладные с персональными данными — только локально
+routes-examples/*.pdf
