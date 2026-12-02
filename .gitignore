@@ -1,15 +1,18 @@
-# служебное состояние Claude Code
+# Claude Code state
 .claude/.cc-writes/
 **/.claude/.cc-writes/
 .claude/settings.local.json
 
-# секреты и локальные данные
+# agent instructions are local to the developer
+AGENTS.md
+
+# secrets and local data
 .env
 *.db
 *.db-*
 
-# ресёрч и спайки — только локально
+# research and spikes, local only
 research/
 
-# накладные с персональными данными — только локально
+# invoices contain personal data, local only
 routes-examples/*.pdf
