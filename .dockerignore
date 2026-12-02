@@ -1,0 +1,9 @@
+.git
+.claude
+.idea
+.env
+*.db
+*.db-*
+research
+routes-examples
+data/seed/raw
