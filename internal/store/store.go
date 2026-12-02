@@ -1,0 +1,200 @@
+// Package store — SQLite: станции, ручные точки, задания (SPEC.md, раздел 7.3).
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"aquaroutes/internal/geo"
+	"aquaroutes/internal/station"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS stations (
+	brand TEXT NOT NULL, region INTEGER NOT NULL, num TEXT NOT NULL,
+	lat REAL NOT NULL, lon REAL NOT NULL, addr TEXT NOT NULL, ext_id TEXT NOT NULL,
+	src TEXT NOT NULL CHECK (src IN ('seed', 'web', 'driver')), updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stations_key ON stations (brand, num, region);
+CREATE TABLE IF NOT EXISTS manual_points (
+	addr_key TEXT PRIMARY KEY, addr TEXT NOT NULL, recipient TEXT NOT NULL,
+	lat REAL NOT NULL, lon REAL NOT NULL,
+	src TEXT NOT NULL CHECK (src IN ('seed', 'driver')), created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (
+	id INTEGER PRIMARY KEY, owner TEXT NOT NULL, status TEXT NOT NULL, fingerprint TEXT NOT NULL,
+	doc TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs (fingerprint, status);
+CREATE INDEX IF NOT EXISTS jobs_owner ON jobs (owner, status);
+CREATE TABLE IF NOT EXISTS job_points (
+	job_id INTEGER NOT NULL REFERENCES jobs (id), seq INTEGER NOT NULL,
+	recipient TEXT NOT NULL, address TEXT NOT NULL, phone TEXT NOT NULL, comment TEXT NOT NULL,
+	brand TEXT NOT NULL, region INTEGER NOT NULL, num TEXT NOT NULL, addr_key TEXT NOT NULL,
+	state TEXT NOT NULL CHECK (state IN ('resolved', 'pending', 'skipped')),
+	lat REAL NOT NULL, lon REAL NOT NULL, reason TEXT NOT NULL,
+	PRIMARY KEY (job_id, seq)
+);
+`
+
+// Статусы задания (SPEC.md, раздел 6).
+const (
+	NeedsInput = "needs_input"
+	Running    = "running"
+	Done       = "done"
+	Failed     = "failed"
+)
+
+// Состояния точки задания.
+const (
+	Resolved = "resolved"
+	Pending  = "pending"
+	Skipped  = "skipped"
+)
+
+type Store struct{ db *sql.DB }
+
+func Open(ctx context.Context, path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite: один писатель, без гонок за блокировку
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("схема базы %s: %w", path, err)
+	}
+	return &Store{db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// Manual — точка без бренда в справочнике ручных точек.
+type Manual struct {
+	AddrKey, Addr, Recipient string
+	Lat, Lon                 float64
+	Src                      string // seed | driver
+}
+
+// SeedIfEmpty загружает стартовые данные в пустую базу; true — загрузил.
+func (s *Store) SeedIfEmpty(ctx context.Context, stations []station.Station, manual []Manual) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM stations) + (SELECT count(*) FROM manual_points)`).Scan(&n); err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return false, nil
+	}
+	return true, s.tx(ctx, func(tx *sql.Tx) error {
+		if err := insertStations(ctx, tx, stations, station.SrcSeed); err != nil {
+			return err
+		}
+		for _, m := range manual {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO manual_points VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				m.AddrKey, m.Addr, m.Recipient, m.Lat, m.Lon, m.Src, now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func insertStations(ctx context.Context, tx *sql.Tx, list []station.Station, src string) error {
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO stations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	t := now()
+	for _, st := range list {
+		if _, err := stmt.ExecContext(ctx, st.Brand, st.Region, st.Num, st.Lat, st.Lon, st.Addr, st.ExtID, src, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Stations — станции бренда с номером в регионах зоны.
+func (s *Store) Stations(ctx context.Context, brand, num string, regions []int) ([]station.Candidate, error) {
+	args := []any{brand, num}
+	marks := make([]string, len(regions))
+	for i, r := range regions {
+		marks[i] = "?"
+		args = append(args, r)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT brand, region, num, lat, lon, addr, ext_id, src FROM stations
+		WHERE brand = ? AND num = ? AND region IN (`+strings.Join(marks, ",")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []station.Candidate
+	for rows.Next() {
+		var c station.Candidate
+		if err := rows.Scan(&c.Brand, &c.Region, &c.Num, &c.Lat, &c.Lon, &c.Addr, &c.ExtID, &c.Src); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ReplaceBrand заменяет список бренда свежим; введённые водителем записи остаются.
+func (s *Store) ReplaceBrand(ctx context.Context, brand string, list []station.Station) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND src IN ('seed', 'web')`, brand); err != nil {
+			return err
+		}
+		return insertStations(ctx, tx, list, station.SrcWeb)
+	})
+}
+
+// SaveDriverStation сохраняет координаты станции, введённые водителем (заменяя прежние его же).
+func (s *Store) SaveDriverStation(ctx context.Context, brand string, region int, num, addr string, p geo.Point) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND region = ? AND num = ? AND src = 'driver'`, brand, region, num); err != nil {
+			return err
+		}
+		return insertStations(ctx, tx, []station.Station{{Brand: brand, Region: region, Num: num, Lat: p.Lat, Lon: p.Lon, Addr: addr}}, station.SrcDriver)
+	})
+}
+
+// Manual — ручная точка по ключу адреса; nil — нет.
+func (s *Store) Manual(ctx context.Context, key string) (*Manual, error) {
+	var m Manual
+	err := s.db.QueryRowContext(ctx, `SELECT addr_key, addr, recipient, lat, lon, src FROM manual_points WHERE addr_key = ?`, key).
+		Scan(&m.AddrKey, &m.Addr, &m.Recipient, &m.Lat, &m.Lon, &m.Src)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &m, err
+}
+
+func (s *Store) SaveManual(ctx context.Context, m Manual) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO manual_points VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (addr_key) DO UPDATE SET addr = excluded.addr, recipient = excluded.recipient,
+		lat = excluded.lat, lon = excluded.lon, src = excluded.src, created_at = excluded.created_at`,
+		m.AddrKey, m.Addr, m.Recipient, m.Lat, m.Lon, m.Src, now())
+	return err
+}
