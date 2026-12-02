@@ -40,7 +40,7 @@ func TestStations(t *testing.T) {
 		t.Fatalf("зона 50+77: %v %v", got, err)
 	}
 
-	// Свежий список заменяет seed/web, водительские записи остаются.
+	// A fresh list replaces seed/web records; the driver's records stay.
 	if err := s.SaveDriverStation(ctx, "lk", 69, "69999", "адрес", geo.Point{Lat: 5, Lon: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestStations(t *testing.T) {
 	if got, _ := s.Stations(ctx, "lk", "69999", []int{69}); len(got) != 1 || got[0].Src != "driver" {
 		t.Fatalf("водительская запись: %+v", got)
 	}
-	// Повторный ввод водителем заменяет его прежнюю запись.
+	// Entering again replaces the driver's previous record.
 	if err := s.SaveDriverStation(ctx, "lk", 69, "69999", "адрес", geo.Point{Lat: 7, Lon: 7}); err != nil {
 		t.Fatal(err)
 	}

@@ -17,8 +17,8 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// С настоящим клиентом go-telegram/bot и поддельным сервером Bot API: скачивание PDF
-// через getFile и отправка вопроса, PDF и сообщений.
+// With the real go-telegram/bot client and a fake Bot API server: downloading a PDF
+// through getFile and sending a question, a PDF and messages.
 func TestRealBotClient(t *testing.T) {
 	var mu sync.Mutex
 	calls := map[string][]string{}

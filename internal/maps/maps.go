@@ -1,5 +1,5 @@
-// Package maps — порт «карты»: всё, что aquaroutes получает от all-maps (SPEC.md, раздел 6).
-// Реализация выбирается в конфиге (ALLMAPS_TRANSPORT); в MVP — HTTP-адаптер internal/allmaps.
+// Package maps is the maps port: everything aquaroutes gets from all-maps (SPEC.md, section 6).
+// The implementation is chosen in the config (ALLMAPS_TRANSPORT); the MVP has the HTTP adapter internal/allmaps.
 package maps
 
 import (
@@ -15,11 +15,11 @@ type Stop struct {
 }
 
 type Leg struct {
-	From, To             string // id точки или "depot"
+	From, To             string // point id or "depot"
 	DistanceM, DurationS int
 }
 
-// Route — точный оптимум объезда: порядок id без депо, все отрезки от депо и до депо.
+// Route is the exact optimal tour: the order of ids without the depot, all legs from and back to the depot.
 type Route struct {
 	Order                []string
 	Legs                 []Leg
@@ -27,25 +27,25 @@ type Route struct {
 	Attribution          string
 }
 
-// Failure — ошибка расчёта; PointIDs — точки, к которым она относится.
+// Failure is a calculation error; PointIDs are the points it refers to.
 type Failure struct {
 	Code, Message, Hint string
 	PointIDs            []string
 }
 
-// TaskState — состояние задачи оптимизации: ни Route, ни Failed — ещё считается.
+// TaskState is the optimization task state: neither Route nor Failed means still running.
 type TaskState struct {
 	Route  *Route
 	Failed *Failure
 }
 
-// Link — ссылка на часть маршрута; From и To — индексы точек включительно.
+// Link is a link to a part of the route; From and To are inclusive point indexes.
 type Link struct {
 	URL      string
 	From, To int
 }
 
-// ErrTaskNotFound — all-maps не знает задачу (истекла или он перезапускался): отправить заново.
+// ErrTaskNotFound: all-maps does not know the task (expired or restarted), so send it again.
 var ErrTaskNotFound = errors.New("all-maps: задача не найдена")
 
 type Maps interface {

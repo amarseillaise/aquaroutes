@@ -10,7 +10,7 @@ import (
 	"github.com/ledongthuc/pdf"
 )
 
-// minimalPDF — одностраничный PDF с заданным потоком содержимого и шрифтом Helvetica.
+// minimalPDF is a one-page PDF with the given content stream and the Helvetica font.
 func minimalPDF(content string) []byte {
 	objs := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",

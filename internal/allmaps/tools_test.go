@@ -14,7 +14,7 @@ import (
 	"aquaroutes/internal/maps"
 )
 
-// fake — all-maps: на каждый путь — ожидаемое тело запроса и ответ.
+// fake is an all-maps server: the expected request body and the reply for each path.
 func fake(t *testing.T, routes map[string]struct {
 	wantBody string
 	status   int

@@ -5,13 +5,13 @@ import (
 	"strings"
 )
 
-// Point — точка доставки: строки рейса с одним адресом (SPEC.md, раздел 2).
+// Point is a delivery point: the trip rows sharing one address (SPEC.md, section 2).
 type Point struct {
 	Recipient, Address string
-	Phone, Comment     string // уникальные непустые значения строк точки через «; »
+	Phone, Comment     string // unique non-empty values of the point rows joined with "; "
 }
 
-// Points — точки доставки рейса в порядке первого появления; строки без адреса пропускаются.
+// Points returns the trip's delivery points in order of first appearance; rows without an address are skipped.
 func (d *Document) Points() ([]Point, error) {
 	var (
 		out      []Point

@@ -6,23 +6,23 @@ import (
 	"github.com/ledongthuc/pdf"
 )
 
-// Rect — прямоугольник в координатах страницы (pt, Y вверх).
+// Rect is a rectangle in page coordinates (pt, Y up).
 type Rect struct{ X0, Y0, X1, Y1 float64 }
 
-// Run — один текстовый прогон (Tj/TJ): начало базовой линии и строка.
+// Run is one text run (Tj/TJ): baseline start and the string.
 type Run struct {
 	X, Y float64
 	S    string
 }
 
-// Cell — клип-область `q … re W n … Q` и текст, нарисованный внутри неё.
-// Печатная форма 1С (libHaru) так рисует каждую ячейку, включая пустые.
+// Cell is a clipping area `q … re W n … Q` and the text drawn inside it.
+// The 1C print form (libHaru) draws every cell this way, empty ones included.
 type Cell struct {
 	Clip Rect
 	Runs []Run
 }
 
-// known — операторы формы 1С. Любой другой означает, что документ не тот.
+// known lists the operators of the 1C form. Any other one means a different document.
 var known = map[string]bool{
 	"CS": true, "cs": true, "SCN": true, "scn": true, "w": true,
 	"q": true, "Q": true, "re": true, "W": true, "n": true, "B": true,
@@ -30,9 +30,9 @@ var known = map[string]bool{
 	"BT": true, "ET": true, "Tf": true, "Td": true, "TJ": true, "Tj": true,
 }
 
-// extractPage — ячейки страницы в порядке отрисовки. Текст привязан к самой
-// внутренней клип-области на момент вывода, а не к координатам.
-// Позиции глифов из pdf.Page.Content не используются: для шрифтов Identity-H они неточны.
+// extractPage returns page cells in drawing order. Text is bound to the innermost
+// clipping area at the time it is drawn, not to coordinates.
+// Glyph positions from pdf.Page.Content are not used: they are inaccurate for Identity-H fonts.
 func extractPage(p pdf.Page) (cells []Cell, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -42,7 +42,7 @@ func extractPage(p pdf.Page) (cells []Cell, err error) {
 	var (
 		path     []Rect
 		clipNext bool
-		clips    = []int{-1} // по уровням q: индекс самой внутренней клип-области или -1
+		clips    = []int{-1} // per q level: index of the innermost clipping area or -1
 		enc      pdf.TextEncoding
 		tx, ty   float64
 		inText   bool

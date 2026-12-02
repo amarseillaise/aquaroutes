@@ -1,6 +1,6 @@
-// Package core — задания: накладная → координаты точек → маршрут → выходы (SPEC.md, раздел 6).
-// Ядро не знает об интерфейсе пользователя: адаптеры вызывают Create, Answer, Pending
-// и получают уведомления через Subscribe.
+// Package core runs jobs: invoice → point coordinates → route → outputs (SPEC.md, section 6).
+// The core knows nothing about the user interface: adapters call Create, Answer, Pending
+// and receive notifications through Subscribe.
 package core
 
 import (
@@ -23,19 +23,19 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// MaxStops — сколько точек принимает оптимизация all-maps.
+// MaxStops is how many points the all-maps optimization accepts.
 const MaxStops = 30
 
-// MaxDepotDistance — дальше от депо координаты водителя не принимаются.
+// MaxDepotDistance: driver coordinates farther from the depot are rejected.
 const MaxDepotDistance = 1000_000.0
 
 type Config struct {
 	Depot        geo.Point
 	TruckT       float64
-	PollInterval time.Duration // опрос задачи all-maps
+	PollInterval time.Duration // all-maps task polling
 }
 
-// Source — свежий список станций бренда (internal/brands).
+// Source is a fresh station list of a brand (internal/brands).
 type Source func(ctx context.Context) ([]station.Station, error)
 
 type Service struct {
@@ -45,7 +45,7 @@ type Service struct {
 	regions *station.Regions
 	sources map[string]Source
 
-	mu   sync.Mutex // переходы состояний заданий
+	mu   sync.Mutex // job state transitions
 	wake chan struct{}
 
 	subsMu sync.Mutex
@@ -56,28 +56,28 @@ func New(cfg Config, st *store.Store, m maps.Maps, regions *station.Regions, sou
 	return &Service{cfg: cfg, store: st, maps: m, regions: regions, sources: sources, wake: make(chan struct{}, 1)}
 }
 
-// View — состояние задания для адаптера.
+// View is the job state shown to an adapter.
 type View struct {
-	JobID    int64 // 0 — задание не создано (документ не разобран)
+	JobID    int64 // 0: no job was created (the document did not parse)
 	Owner    string
 	Status   string // store.NeedsInput | Running | Done | Failed
 	Question *Question
 	Output   *Output
 	Error    string
-	CachedAt time.Time // не нулевое — результат из кэша, накладная уже считалась
+	CachedAt time.Time // non-zero: the result comes from the cache, the invoice was computed before
 }
 
-// Question — ненайденная точка, координаты которой нужны от водителя.
+// Question is an unresolved point whose coordinates are needed from the driver.
 type Question struct {
 	JobID                              int64
 	Seq                                int
-	Index, Total                       int // номер вопроса и сколько всего точек пришлось уточнять
+	Index, Total                       int // question number and how many points needed clarification
 	Recipient, Address, Phone, Comment string
 	Reason                             string
 	SearchURL                          string
 }
 
-// Output — три выхода задания (SPEC.md, раздел 5).
+// Output holds the three job outputs (SPEC.md, section 5).
 type Output struct {
 	Summary  string
 	FileName string
@@ -86,18 +86,18 @@ type Output struct {
 	Links    string
 }
 
-// InputError — ответ водителя не принят; адаптер показывает причину и повторяет вопрос.
+// InputError means the driver's answer was rejected; the adapter shows the reason and repeats the question.
 type InputError struct{ Msg string }
 
 func (e *InputError) Error() string { return e.Msg }
 
-// Answer — координаты точки или пропуск.
+// Answer is either point coordinates or a skip.
 type Answer struct {
 	Skip  bool
 	Point geo.Point
 }
 
-// ParseAnswer — «55.123456, 37.123456» или «пропустить».
+// ParseAnswer accepts "55.123456, 37.123456" or "пропустить" (skip).
 func ParseAnswer(text string) (Answer, error) {
 	if strings.EqualFold(strings.TrimSpace(text), "пропустить") {
 		return Answer{Skip: true}, nil
@@ -109,7 +109,7 @@ func ParseAnswer(text string) (Answer, error) {
 	return Answer{Point: p}, nil
 }
 
-// header — шапка накладной в задании.
+// header is the invoice header stored in a job.
 type header struct {
 	Invoices []report.Invoice
 	Driver   string
@@ -137,7 +137,7 @@ func (s *Service) wakeWorker() {
 	}
 }
 
-// Create — новое задание по PDF-накладной.
+// Create starts a new job from an invoice PDF.
 func (s *Service) Create(ctx context.Context, owner string, pdf []byte) (View, error) {
 	doc, err := invoice.Parse(pdf)
 	if err != nil {
@@ -188,15 +188,15 @@ func (s *Service) create(ctx context.Context, owner string, doc *invoice.Documen
 	return s.present(ctx, id)
 }
 
-// key — ключ кэша: содержимое накладной, депо и грузовик (SPEC.md, раздел 6).
+// key is the cache key: invoice content, depot and truck (SPEC.md, section 6).
 func (s *Service) key(doc *invoice.Document) string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%g", doc.Fingerprint(), s.cfg.Depot, s.cfg.TruckT))
 	return hex.EncodeToString(sum[:])
 }
 
-// resolve определяет координаты точек: база → свежий список бренда → вопрос водителю (SPEC.md, 3.4).
+// resolve finds point coordinates: database → fresh brand list → ask the driver (SPEC.md, 3.4).
 func (s *Service) resolve(ctx context.Context, pts []invoice.Point) ([]store.Point, error) {
-	refreshed := map[string]error{} // бренд → ошибка обновления; есть ключ — уже обновляли
+	refreshed := map[string]error{} // brand → refresh error; a present key means already refreshed
 	out := make([]store.Point, len(pts))
 	for i, p := range pts {
 		jp := store.Point{Seq: i + 1, Recipient: p.Recipient, Address: p.Address, Phone: p.Phone, Comment: p.Comment, State: store.Pending}
@@ -275,7 +275,7 @@ func (s *Service) reason(p store.Point, n int, hasSource bool, refreshErr error)
 	return r
 }
 
-// advance — после изменения точек: есть ненайденные — ждём ответа; иначе строим маршрут.
+// advance runs after points change: unresolved points wait for answers, otherwise the route is built.
 func (s *Service) advance(ctx context.Context, id int64) error {
 	_, pts, err := s.store.Job(ctx, id)
 	if err != nil {
@@ -303,7 +303,7 @@ func (s *Service) advance(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Pending — задание владельца, ждущее ответа; nil — нет такого.
+// Pending returns the owner's job waiting for an answer, or nil.
 func (s *Service) Pending(ctx context.Context, owner string) (*View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -315,7 +315,7 @@ func (s *Service) Pending(ctx context.Context, owner string) (*View, error) {
 	return &v, err
 }
 
-// Answer — ответ водителя на вопрос о точке seq задания jobID.
+// Answer applies the driver's answer to the question about point seq of job jobID.
 func (s *Service) Answer(ctx context.Context, jobID int64, seq int, a Answer) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -365,8 +365,8 @@ func firstPending(pts []store.Point) *store.Point {
 	return nil
 }
 
-// present — View задания. Для вопроса нужна ссылка поиска от all-maps: если all-maps
-// недоступен, задание завершается ошибкой (SPEC.md, раздел 6).
+// present builds the job View. A question needs a search link from all-maps; if all-maps
+// is unavailable, the job fails (SPEC.md, section 6).
 func (s *Service) present(ctx context.Context, id int64) (View, error) {
 	j, pts, err := s.store.Job(ctx, id)
 	if err != nil {

@@ -1,4 +1,4 @@
-// aquaroutes — PDF-накладная водителя → оптимальный маршрут, порядок погрузки и ссылки (SPEC.md).
+// aquaroutes turns a driver's 1C invoice PDF into an optimal route, a loading order and map links (SPEC.md).
 package main
 
 import (
@@ -39,7 +39,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Без нужных инструментов all-maps работать нечем — падаем сразу (docs/all-maps-api.md, п. 3.4).
+	// Without the required all-maps tools there is nothing to work with, so fail at once (docs/all-maps-api.md, 3.4).
 	am := allmaps.New(cfg.AllMaps.URL, cfg.AllMaps.Token)
 	status, err := am.Status(ctx)
 	if err != nil {

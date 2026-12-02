@@ -1,4 +1,4 @@
-// Package invoice разбирает печатную форму 1С «Накладная на перевозку» (SPEC.md, раздел 2).
+// Package invoice parses the 1C print form "Накладная на перевозку" (transport invoice; SPEC.md, section 2).
 package invoice
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/ledongthuc/pdf"
 )
 
-// Document — один PDF: одна или несколько накладных одного рейса.
+// Document is one PDF: one or more invoices of a single trip.
 type Document struct {
 	Driver   string
 	Invoices []Invoice
@@ -23,17 +23,17 @@ type Document struct {
 type Invoice struct {
 	No, Date               string // «179990», «04.11.2026»
 	Rows                   []Row
-	TotalPlaces, TotalMass float64 // строка ИТОГО
+	TotalPlaces, TotalMass float64 // totals row ("ИТОГО")
 }
 
-// Row — строка таблицы, один «Расход».
+// Row is a table row, one "Расход" (shipment).
 type Row struct {
 	N                                  int
 	Recipient, Address, Phone, Comment string
 	Places, Mass                       float64
 }
 
-// Заголовки колонок таблицы слева направо, без пробелов.
+// Table column titles from left to right, without spaces.
 var header = [nCols]string{"№п/п", "Накладная", "Получатель", "Адресдоставки", "Телефон",
 	"Суммузабрать", "Комментарий", "Количествомест", "Массагруза", "Торг.представитель"}
 
@@ -58,7 +58,7 @@ var (
 	reSpace  = regexp.MustCompile(`\s+`)
 )
 
-// Parse разбирает PDF. Документ не той формы — ошибка с указанием страницы и причины.
+// Parse parses a PDF. A document of another form is an error naming the page and the reason.
 func Parse(data []byte) (*Document, error) {
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -73,12 +73,12 @@ func Parse(data []byte) (*Document, error) {
 	return parseCells(pages)
 }
 
-// parseCells — разбор по ячейкам страниц; чистая функция.
+// parseCells parses page cells; a pure function.
 func parseCells(pages [][]Cell) (*Document, error) {
 	var (
 		doc  Document
 		cur  *Invoice
-		open bool // текущая накладная ещё не закрыта строкой ИТОГО
+		open bool // the current invoice is not yet closed by its totals row
 		grid []Rect
 	)
 	for p, cells := range pages {
@@ -177,8 +177,9 @@ func parseRow(l []Cell, want int) (Row, error) {
 	return Row{n, t[cRecipient], t[cAddress], t[cPhone], t[cComment], places, mass}, nil
 }
 
-// reconcile сверяет строки с ИТОГО: если ячейки разнесены по строкам неверно, суммы разойдутся.
-// Места целые — точно; масса в строках до тысячных, в ИТОГО до сотых.
+// reconcile checks the rows against the totals row: if cells were assigned to the wrong rows,
+// the sums diverge. Places are integers and must match exactly; masses have three decimals
+// in rows and two in the totals.
 func (inv Invoice) reconcile() error {
 	if len(inv.Rows) == 0 {
 		return fmt.Errorf("накладная %s: нет строк", inv.No)
@@ -195,13 +196,13 @@ func (inv Invoice) reconcile() error {
 	return nil
 }
 
-const eps = 0.05 // pt: координаты в потоке с двумя знаками
+const eps = 0.05 // pt: coordinates in the stream have two decimals
 
 func near(a, b float64) bool { return math.Abs(a-b) < eps }
 
-// text — текст ячейки: строки сверху вниз, склейка без разделителя
-// (при переносе по пробелу 1С оставляет его в конце строки, при переносе
-// внутри слова пробела нет), пробелы схлопнуты.
+// text is the cell text: lines from top to bottom, joined without a separator
+// (when 1C wraps at a space it keeps the space at the end of the line, when it wraps
+// inside a word there is none), whitespace collapsed.
 func (c Cell) text() string {
 	runs := append([]Run(nil), c.Runs...)
 	sort.SliceStable(runs, func(i, j int) bool {
@@ -226,7 +227,7 @@ func number(s string) (float64, error) {
 	return f, err
 }
 
-// lines — ячейки, сгруппированные по одинаковым Y: сверху вниз, внутри — слева направо.
+// lines groups cells with equal Y: top to bottom, left to right within a line.
 func lines(cells []Cell) [][]Cell {
 	type key struct{ y0, y1 int64 }
 	idx := map[key]int{}
@@ -272,7 +273,7 @@ func isHeader(l []Cell) bool {
 	return true
 }
 
-// cellAt — ячейка строки, которая начинается на X колонки.
+// cellAt returns the cell of a line that starts at the column's X.
 func cellAt(l []Cell, col Rect) (Cell, bool) {
 	for _, c := range l {
 		if near(c.Clip.X0, col.X0) {

@@ -9,7 +9,7 @@ import (
 	"github.com/skip2/go-qrcode"
 )
 
-// DejaVu Sans — свободный шрифт с кириллицей, лицензия — fonts/LICENSE.
+// DejaVu Sans is a free font with Cyrillic; the license is fonts/LICENSE.
 var (
 	//go:embed fonts/DejaVuSans.ttf
 	fontRegular []byte
@@ -19,7 +19,7 @@ var (
 
 const (
 	font     = "dejavu"
-	lineH    = 3.6 // мм на строку при 8 pt
+	lineH    = 3.6 // mm per line at 8 pt
 	pad      = 0.8
 	qrSize   = 45.0
 	fontSize = 8
@@ -31,13 +31,13 @@ type column struct {
 	align string
 }
 
-// A4 альбомная, поля 10 мм: ширина таблицы 277 мм.
+// A4 landscape with 10 mm margins: the table is 277 mm wide.
 var columns = []column{
 	{"№", 8, "C"}, {"Получатель", 52, "L"}, {"Адрес", 100, "L"}, {"Телефон", 48, "L"},
 	{"Комментарий", 35, "L"}, {"Км", 16, "R"}, {"Время", 18, "R"},
 }
 
-// PDF — маршрут: шапка, таблица в порядке объезда, итог, QR-коды ссылок, «Вне маршрута», атрибуция.
+// PDF renders the route: header, table in visiting order, totals, QR codes of the links, off-route points, attribution.
 func PDF(r Route) ([]byte, error) {
 	f := fpdf.New("L", "mm", "A4", "")
 	f.AddUTF8FontFromBytes(font, "", fontRegular)
@@ -94,7 +94,7 @@ func PDF(r Route) ([]byte, error) {
 	f.SetFont(font, "B", 10)
 	f.CellFormat(0, 6, fmt.Sprintf("Итого: %s, %s в пути.", Km(r.DistanceM), Duration(r.DurationS)), "", 1, "L", false, 0, "")
 
-	// QR-коды ссылок в ряд.
+	// QR codes of the links in a row.
 	f.Ln(2)
 	ensure(qrSize+10, false)
 	f.SetFont(font, "", 8)
@@ -159,7 +159,7 @@ func rowHeight(f *fpdf.Fpdf, cells []string) float64 {
 	return float64(n)*lineH + 2*pad
 }
 
-// row — строка таблицы с переносом текста внутри ячеек.
+// row draws a table row, wrapping text inside cells.
 func row(f *fpdf.Fpdf, cells []string, fill bool) {
 	h := rowHeight(f, cells)
 	x, y := f.GetX(), f.GetY()

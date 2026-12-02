@@ -10,22 +10,22 @@ import (
 type Job struct {
 	ID                   int64
 	Owner, Status        string
-	Fingerprint          string // ключ кэша (SPEC.md, раздел 6)
-	Doc, Result          string // JSON ядра: шапка накладной, результат
+	Fingerprint          string // cache key (SPEC.md, section 6)
+	Doc, Result          string // core JSON: invoice header, result
 	TaskID, Error        string
 	CreatedAt, UpdatedAt time.Time
 }
 
-// Point — точка задания.
+// Point is a job point.
 type Point struct {
 	Seq                                int
 	Recipient, Address, Phone, Comment string
-	Brand                              string // пусто — точка без бренда
+	Brand                              string // empty for an unbranded point
 	Region                             int
 	Num, AddrKey                       string
 	State                              string
 	Lat, Lon                           float64
-	Reason                             string // почему не найдена
+	Reason                             string // why it was not found
 }
 
 const jobCols = `id, owner, status, fingerprint, doc, result, task_id, error, created_at, updated_at`
@@ -69,7 +69,7 @@ func (s *Store) CreateJob(ctx context.Context, j Job, pts []Point) (int64, error
 	return id, err
 }
 
-// Job — задание и его точки по порядку; nil — нет такого.
+// Job returns a job and its points in order; nil if there is none.
 func (s *Store) Job(ctx context.Context, id int64) (*Job, []Point, error) {
 	j, err := scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobCols+` FROM jobs WHERE id = ?`, id))
 	if j == nil || err != nil {
@@ -99,7 +99,7 @@ func (s *Store) UpdatePoint(ctx context.Context, jobID int64, p Point) error {
 	return err
 }
 
-// SetStatus меняет статус; errText — причина для failed.
+// SetStatus changes the status; errText is the reason for failed.
 func (s *Store) SetStatus(ctx context.Context, id int64, status, errText string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, status, errText, now(), id)
 	return err
@@ -115,24 +115,24 @@ func (s *Store) Finish(ctx context.Context, id int64, result string) error {
 	return err
 }
 
-// LastDone — последнее завершённое задание с этим ключом; nil — нет.
+// LastDone returns the latest finished job with this key, or nil.
 func (s *Store) LastDone(ctx context.Context, fingerprint string) (*Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobCols+` FROM jobs WHERE fingerprint = ? AND status = 'done'
 		ORDER BY id DESC LIMIT 1`, fingerprint))
 }
 
-// Waiting — последнее задание владельца, ждущее ответа; nil — нет.
+// Waiting returns the owner's latest job waiting for an answer, or nil.
 func (s *Store) Waiting(ctx context.Context, owner string) (*Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobCols+` FROM jobs WHERE owner = ? AND status = 'needs_input'
 		ORDER BY id DESC LIMIT 1`, owner))
 }
 
-// NextRunning — самое старое задание в работе; nil — нет.
+// NextRunning returns the oldest running job, or nil.
 func (s *Store) NextRunning(ctx context.Context) (*Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobCols+` FROM jobs WHERE status = 'running' ORDER BY id LIMIT 1`))
 }
 
-// FailWaiting закрывает ждущие ответа задания владельца с причиной.
+// FailWaiting closes the owner's jobs that wait for an answer, with a reason.
 func (s *Store) FailWaiting(ctx context.Context, owner, reason string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET status = 'failed', error = ?, updated_at = ? WHERE owner = ? AND status = 'needs_input'`,
 		reason, now(), owner)

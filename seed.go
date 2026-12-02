@@ -1,4 +1,4 @@
-// Package aquaroutes хранит стартовые данные, встроенные в бинарник (SPEC.md, раздел 7.1).
+// Package aquaroutes holds the seed data embedded into the binary (SPEC.md, section 7.1).
 package aquaroutes
 
 import (
@@ -10,12 +10,12 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// seed — data/seed без raw/: станции, регионы, ручные точки.
+// seed is data/seed without raw/: stations, regions, manual points.
 //
 //go:embed data/seed/stations.json data/seed/regions.json data/seed/manual-points.json
 var seed embed.FS
 
-// Regions — справочник субъектов РФ.
+// Regions returns the directory of Russian subjects.
 func Regions() (*station.Regions, error) {
 	b, err := seed.ReadFile("data/seed/regions.json")
 	if err != nil {
@@ -24,7 +24,7 @@ func Regions() (*station.Regions, error) {
 	return station.LoadRegions(b)
 }
 
-// LoadSeed загружает стартовые данные в пустую базу; true — загрузил.
+// LoadSeed loads the seed data into an empty database; true means it did.
 func LoadSeed(ctx context.Context, st *store.Store) (bool, error) {
 	var stations struct{ Stations []station.Station }
 	var manual struct {

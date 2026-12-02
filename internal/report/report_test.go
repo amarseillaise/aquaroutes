@@ -36,7 +36,7 @@ func TestPDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := os.Getenv("REPORT_PDF"); p != "" { // для просмотра глазами
+	if p := os.Getenv("REPORT_PDF"); p != "" { // for a visual check
 		os.WriteFile(p, data, 0o644)
 	}
 	rd, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))

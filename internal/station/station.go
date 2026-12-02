@@ -1,4 +1,4 @@
-// Package station — бренд, номер и регион АЗС из накладной (SPEC.md, раздел 3).
+// Package station identifies brand, number and region of a station from an invoice (SPEC.md, section 3).
 package station
 
 import (
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Station — АЗС из списка бренда; формат data/seed/stations.json.
+// Station is a station from a brand list; the format of data/seed/stations.json.
 type Station struct {
 	Brand  string  `json:"brand"`
 	Region int     `json:"region"`
@@ -18,7 +18,7 @@ type Station struct {
 	ExtID  string  `json:"ext_id"`
 }
 
-// Бренды.
+// Brands.
 const (
 	GPN = "gpn"
 	LK  = "lk"
@@ -28,7 +28,7 @@ const (
 
 var BrandName = map[string]string{GPN: "Газпромнефть", LK: "Лукойл", RN: "Роснефть", TN: "Татнефть"}
 
-// ID — бренд и номер станции из колонки «Получатель».
+// ID is the brand and station number from the "Получатель" (recipient) column.
 type ID struct{ Brand, Num string }
 
 var (
@@ -39,7 +39,7 @@ var (
 	reRNNum  = regexp.MustCompile(`№\s*(\d+)`)
 )
 
-// Identify — бренд и номер по получателю. false — точка без бренда (франшизы и т. п.).
+// Identify returns the brand and number for a recipient; false means an unbranded point (franchises etc.).
 func Identify(recipient string) (ID, bool) {
 	if m := reGPN.FindStringSubmatch(recipient); m != nil {
 		return ID{GPN, NormNumber(m[1])}, true
@@ -51,7 +51,7 @@ func Identify(recipient string) (ID, bool) {
 		return ID{TN, NormNumber(m[1])}, true
 	}
 	if strings.HasPrefix(recipient, "РН-") {
-		// Код станции — отдельное слово вида MR029 (буквы бывают кириллическими двойниками).
+		// The station code is a separate word like MR029 (letters may be Cyrillic look-alikes).
 		for _, tok := range strings.Fields(recipient) {
 			if n := NormNumber(tok); reRNCode.MatchString(n) {
 				return ID{RN, n}, true
@@ -71,8 +71,8 @@ var (
 	cyrToLat   = strings.NewReplacer("А", "A", "В", "B", "С", "C", "Е", "E", "Н", "H", "К", "K", "М", "M", "О", "O", "Р", "P", "Т", "T", "Х", "X")
 )
 
-// NormNumber — номер станции: верхний регистр, без «АЗС»/«АЗК»/«№» и пробелов,
-// кириллические двойники → латиница; у чисто цифровых — без ведущих нулей.
+// NormNumber normalizes a station number: upper case, without "АЗС"/"АЗК"/"№" and spaces,
+// Cyrillic look-alikes → Latin; purely numeric ones lose leading zeros.
 func NormNumber(s string) string {
 	t := strings.ToUpper(s)
 	t = reNumNoise.ReplaceAllString(t, "")
@@ -86,7 +86,7 @@ func NormNumber(s string) string {
 	return t
 }
 
-// Zone — регионы, среди которых ищется станция: Москва с областью, Петербург с областью.
+// Zone lists the regions searched for a station: Moscow with its region, St Petersburg with its region.
 func Zone(region int) []int {
 	switch region {
 	case 50, 77:
@@ -97,14 +97,14 @@ func Zone(region int) []int {
 	return []int{region}
 }
 
-// Region — субъект РФ из data/seed/regions.json.
+// Region is a subject of Russia from data/seed/regions.json.
 type Region struct {
 	Code    int      `json:"code"`
 	Name    string   `json:"name"`
 	Aliases []string `json:"aliases"`
 }
 
-// Regions определяет код субъекта по тексту.
+// Regions detects the subject code in a text.
 type Regions struct {
 	valid map[int]bool
 	pats  []regionPattern
@@ -133,8 +133,8 @@ func LoadRegions(data []byte) (*Regions, error) {
 
 func (r *Regions) Valid(code int) bool { return r.valid[code] }
 
-// Codes — все субъекты, упомянутые в тексте; сопоставление по границам слов,
-// так что «Москва» в «а/д "Москва-Дон"» не считается.
+// Codes returns all subjects mentioned in a text, matched on word boundaries,
+// so "Москва" in `а/д "Москва-Дон"` does not count.
 func (r *Regions) Codes(text string) []int {
 	t := lowerYo(text)
 	var out []int
@@ -148,8 +148,8 @@ func (r *Regions) Codes(text string) []int {
 	return out
 }
 
-// Detect — регион адреса накладной: первый фрагмент через запятую, где однозначно
-// нашёлся субъект. 0 — не определён.
+// Detect returns the region of an invoice address: the first comma-separated part where
+// exactly one subject is found. 0 means undetected.
 func (r *Regions) Detect(addr string) int {
 	for _, part := range strings.Split(addr, ",") {
 		if c := r.Codes(part); len(c) == 1 {
@@ -166,8 +166,8 @@ var (
 	reEmptyParen = regexp.MustCompile(`\s*\(\s*\)\s*$`)
 )
 
-// AddrKey — ключ точки без бренда в справочнике ручных точек: нижний регистр, ё → е,
-// схлопнутые пробелы, «\» → «/», без пустых «()» в конце.
+// AddrKey is the key of an unbranded point in the manual points: lower case, ё → е,
+// collapsed spaces, "\" → "/", no empty "()" at the end.
 func AddrKey(addr string) string {
 	s := strings.ReplaceAll(lowerYo(addr), `\`, "/")
 	s = strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
@@ -177,22 +177,22 @@ func AddrKey(addr string) string {
 	return strings.TrimSpace(s)
 }
 
-// Источники записи станции.
+// Sources of a station record.
 const (
 	SrcSeed   = "seed"
 	SrcWeb    = "web"
 	SrcDriver = "driver"
 )
 
-// Candidate — станция из базы с источником записи.
+// Candidate is a station from the database with the source of its record.
 type Candidate struct {
 	Station
 	Src string
 }
 
-// Match выбирает станцию среди кандидатов из зоны региона накладной (SPEC.md, 3.3).
-// Координаты, введённые водителем, важнее списков брендов. Несколько — выбор по точному
-// региону. Найдена, только если осталась ровно одна; иначе возвращается число оставшихся.
+// Match picks a station among the candidates from the zone of the invoice region (SPEC.md, 3.3).
+// Coordinates entered by the driver win over brand lists. Several candidates are narrowed down
+// by the exact region. Found only if exactly one remains; otherwise the count is returned.
 func Match(cands []Candidate, region int) (Candidate, int) {
 	var driver []Candidate
 	for _, c := range cands {

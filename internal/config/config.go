@@ -1,4 +1,4 @@
-// Package config читает конфигурацию aquaroutes из переменных окружения (.env, SPEC.md раздел 8).
+// Package config reads the aquaroutes configuration from environment variables (.env, SPEC.md section 8).
 package config
 
 import (
@@ -12,25 +12,25 @@ import (
 )
 
 type Config struct {
-	Depot    geo.Point // начало и конец маршрута
-	TruckT   float64   // масса грузовика, т
+	Depot    geo.Point // start and end of the route
+	TruckT   float64   // truck weight, t
 	AllMaps  AllMaps
 	Telegram Telegram
 	DBPath   string
 }
 
 type AllMaps struct {
-	URL       string // базовый адрес, например http://all-maps:8787
-	Token     string // Bearer-токен: тот же, что MAPS_MCP_HTTP_TOKEN у all-maps
-	Transport string // только http; mcp — позже
+	URL       string // base URL, e.g. http://all-maps:8787
+	Token     string // Bearer token: the same as MAPS_MCP_HTTP_TOKEN of all-maps
+	Transport string // http only; mcp later
 }
 
 type Telegram struct {
 	Token   string
-	Allowed []int64 // Telegram ID, которым доступен бот
+	Allowed []int64 // Telegram IDs allowed to use the bot
 }
 
-// Load собирает конфиг и возвращает все ошибки сразу, чтобы .env правился за один заход.
+// Load builds the config and returns all errors at once, so .env can be fixed in one go.
 func Load(getenv func(string) string) (Config, error) {
 	var errs []error
 	required := func(key string) string {

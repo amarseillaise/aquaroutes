@@ -31,8 +31,8 @@ func regions(t *testing.T) *Regions {
 	return r
 }
 
-// Все точки эталона определяются по стартовым данным: 58 с брендом — однозначно
-// и не дальше 150 м, 5 без бренда — по ключу адреса в справочнике ручных точек.
+// Every ground-truth point resolves from the seed data: the 58 branded ones uniquely
+// and within 150 m, the 5 unbranded ones by address key in the manual points.
 func TestGroundTruthResolvesFromSeed(t *testing.T) {
 	var gt struct {
 		Points []struct {
@@ -98,8 +98,8 @@ func TestIdentify(t *testing.T) {
 		"Лукойл 50421 ср, пт А с 9,00 до 17.00":      {LK, "50421"},
 		"Татнефть-АЗС-Запад №148":                    {TN, "148"},
 		"РН-Москва (АЗК №29) MR029":                  {RN, "MR029"},
-		"РН-Москва (АЗК №29) МR029":                  {RN, "MR029"}, // кириллическая М
-		"РН-Тверь АЗC №4":                            {RN, "4"},     // латинская C
+		"РН-Москва (АЗК №29) МR029":                  {RN, "MR029"}, // Cyrillic М
+		"РН-Тверь АЗC №4":                            {RN, "4"},     // Latin C
 		"РН-Москва ТС251":                            {RN, "TC251"},
 	} {
 		got, ok := Identify(in)

@@ -1,6 +1,6 @@
 //go:build examples
 
-// Сквозной прогон реальных накладных routes-examples/*.pdf (в git их нет):
+// End-to-end run of the real invoices routes-examples/*.pdf (not in git):
 // go test -tags examples ./internal/core
 package core
 
@@ -15,8 +15,8 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// По стартовым данным все точки всех четырёх накладных определяются без вопросов водителю
-// и без обращения к сайтам брендов; маршрут и выходы строятся.
+// With the seed data every point of all four invoices resolves without asking the driver
+// and without the brand websites; the route and outputs are built.
 func TestExamplesEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))

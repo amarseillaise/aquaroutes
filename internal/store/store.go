@@ -1,4 +1,4 @@
-// Package store — SQLite: станции, ручные точки, задания (SPEC.md, раздел 7.3).
+// Package store keeps stations, manual points and jobs in SQLite (SPEC.md, section 7.3).
 package store
 
 import (
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS job_points (
 );
 `
 
-// Статусы задания (SPEC.md, раздел 6).
+// Job statuses (SPEC.md, section 6).
 const (
 	NeedsInput = "needs_input"
 	Running    = "running"
@@ -52,7 +52,7 @@ const (
 	Failed     = "failed"
 )
 
-// Состояния точки задания.
+// Job point states.
 const (
 	Resolved = "resolved"
 	Pending  = "pending"
@@ -66,7 +66,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1) // SQLite: один писатель, без гонок за блокировку
+	db.SetMaxOpenConns(1) // SQLite: a single writer, no lock contention
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("схема базы %s: %w", path, err)
@@ -90,14 +90,14 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-// Manual — точка без бренда в справочнике ручных точек.
+// Manual is an unbranded point in the manual points.
 type Manual struct {
 	AddrKey, Addr, Recipient string
 	Lat, Lon                 float64
 	Src                      string // seed | driver
 }
 
-// SeedIfEmpty загружает стартовые данные в пустую базу; true — загрузил.
+// SeedIfEmpty loads the seed data into an empty database; true means it did.
 func (s *Store) SeedIfEmpty(ctx context.Context, stations []station.Station, manual []Manual) (bool, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM stations) + (SELECT count(*) FROM manual_points)`).Scan(&n); err != nil {
@@ -135,7 +135,7 @@ func insertStations(ctx context.Context, tx *sql.Tx, list []station.Station, src
 	return nil
 }
 
-// Stations — станции бренда с номером в регионах зоны.
+// Stations returns the brand's stations with the number in the regions of the zone.
 func (s *Store) Stations(ctx context.Context, brand, num string, regions []int) ([]station.Candidate, error) {
 	args := []any{brand, num}
 	marks := make([]string, len(regions))
@@ -160,7 +160,7 @@ func (s *Store) Stations(ctx context.Context, brand, num string, regions []int) 
 	return out, rows.Err()
 }
 
-// ReplaceBrand заменяет список бренда свежим; введённые водителем записи остаются.
+// ReplaceBrand replaces the brand list with a fresh one; records entered by the driver stay.
 func (s *Store) ReplaceBrand(ctx context.Context, brand string, list []station.Station) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND src IN ('seed', 'web')`, brand); err != nil {
@@ -170,7 +170,7 @@ func (s *Store) ReplaceBrand(ctx context.Context, brand string, list []station.S
 	})
 }
 
-// SaveDriverStation сохраняет координаты станции, введённые водителем (заменяя прежние его же).
+// SaveDriverStation saves station coordinates entered by the driver (replacing the driver's previous ones).
 func (s *Store) SaveDriverStation(ctx context.Context, brand string, region int, num, addr string, p geo.Point) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND region = ? AND num = ? AND src = 'driver'`, brand, region, num); err != nil {
@@ -180,7 +180,7 @@ func (s *Store) SaveDriverStation(ctx context.Context, brand string, region int,
 	})
 }
 
-// Manual — ручная точка по ключу адреса; nil — нет.
+// Manual returns the manual point for an address key, or nil.
 func (s *Store) Manual(ctx context.Context, key string) (*Manual, error) {
 	var m Manual
 	err := s.db.QueryRowContext(ctx, `SELECT addr_key, addr, recipient, lat, lon, src FROM manual_points WHERE addr_key = ?`, key).

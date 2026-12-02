@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 )
 
-// Fingerprint — хэш содержимого документа: накладные, строки, водитель.
-// Повторная выгрузка той же накладной из 1С меняет байты PDF, но не хэш;
-// любое изменение строк меняет хэш. Часть ключа кэша заданий (SPEC.md, раздел 6).
+// Fingerprint hashes the document content: invoices, rows, driver.
+// Re-exporting the same invoice from 1C changes the PDF bytes but not the hash;
+// any change in the rows changes it. Part of the job cache key (SPEC.md, section 6).
 func (d *Document) Fingerprint() string {
 	b, err := json.Marshal(d)
 	if err != nil {
-		panic(err) // в Document только строки и конечные числа (number отвергает NaN и Inf)
+		panic(err) // Document holds only strings and finite numbers (number rejects NaN and Inf)
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

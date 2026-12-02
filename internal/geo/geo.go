@@ -1,4 +1,4 @@
-// Package geo — координаты и расстояния.
+// Package geo handles coordinates and distances.
 package geo
 
 import (
@@ -15,7 +15,7 @@ type Point struct {
 
 func (p Point) String() string { return fmt.Sprintf("%.6f, %.6f", p.Lat, p.Lon) }
 
-// Distance — расстояние по большому кругу, метры.
+// Distance is the great-circle distance in meters.
 func Distance(a, b Point) float64 {
 	const r = 6371008.8
 	rad := math.Pi / 180
@@ -26,7 +26,7 @@ func Distance(a, b Point) float64 {
 
 var reCoords = regexp.MustCompile(`^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$`)
 
-// Parse — «55.123456, 37.123456»: широта, долгота, десятичная точка.
+// Parse reads "55.123456, 37.123456": latitude, longitude, decimal point.
 func Parse(s string) (Point, error) {
 	m := reCoords.FindStringSubmatch(s)
 	if m == nil {

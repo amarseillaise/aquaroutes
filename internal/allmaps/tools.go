@@ -18,7 +18,7 @@ type stopJSON struct {
 	Lon float64 `json:"lon"`
 }
 
-// StartOptimize — POST /v1/route_optimize: старт асинхронной задачи, ответ 202 с task_id.
+// StartOptimize calls POST /v1/route_optimize: starts an async task, replies 202 with task_id.
 func (c *Client) StartOptimize(ctx context.Context, depot geo.Point, stops []maps.Stop, truckT float64) (string, error) {
 	body := struct {
 		Depot  geo.Point  `json:"depot"`
@@ -94,7 +94,7 @@ func (c *Client) Task(ctx context.Context, taskID string) (maps.TaskState, error
 	return maps.TaskState{}, fmt.Errorf("task_status: неизвестный статус %q", out.Status)
 }
 
-// RouteLinks — POST /v1/route_links: ссылки на маршрут частями по max_points_per_link.
+// RouteLinks calls POST /v1/route_links: route links split into parts of max_points_per_link.
 func (c *Client) RouteLinks(ctx context.Context, points []geo.Point) ([]maps.Link, error) {
 	var out struct {
 		Links []struct {
@@ -116,7 +116,7 @@ func (c *Client) RouteLinks(ctx context.Context, points []geo.Point) ([]maps.Lin
 	return links, nil
 }
 
-// SearchLink — POST /v1/maps_link с action «search»: ссылка на поиск адреса.
+// SearchLink calls POST /v1/maps_link with action "search": a link that searches for an address.
 func (c *Client) SearchLink(ctx context.Context, text string) (string, error) {
 	var out struct {
 		URL string `json:"url"`

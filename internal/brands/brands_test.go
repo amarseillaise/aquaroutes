@@ -10,8 +10,8 @@ import (
 	"aquaroutes/internal/station"
 )
 
-// На сырых ответах API от 2026-11-30 адаптер выдаёт ровно станции своего бренда
-// из стартовых данных (SPEC.md, 7.1).
+// On the raw API responses of 2026-11-30 each adapter yields exactly the stations
+// of its brand from the seed data (SPEC.md, 7.1).
 func TestNormalizeMatchesSeed(t *testing.T) {
 	rb, err := os.ReadFile("../../data/seed/regions.json")
 	if err != nil {

@@ -1,8 +1,8 @@
 //go:build examples
 
-// Набор на реальных накладных routes-examples/*.pdf. В git их нет (персональные данные),
-// поэтому набор отдельный: go test -tags examples ./internal/invoice
-// Нет файлов — тест падает, а не пропускается.
+// Suite on the real invoices routes-examples/*.pdf. They are not in git (personal data),
+// hence a separate suite: go test -tags examples ./internal/invoice
+// Missing files make the test fail rather than skip.
 package invoice
 
 import (
@@ -14,8 +14,8 @@ import (
 	"testing"
 )
 
-// Повторная выгрузка той же накладной меняет байты PDF (libHaru пишет новый /ID в трейлер),
-// но не ключ кэша; разные накладные — разные ключи.
+// Re-exporting the same invoice changes the PDF bytes (libHaru writes a new /ID into the trailer)
+// but not the cache key; different invoices have different keys.
 func TestExamplesFingerprint(t *testing.T) {
 	files, _ := filepath.Glob("../../routes-examples/*.pdf")
 	if len(files) != 4 {
@@ -74,7 +74,7 @@ func TestExamples(t *testing.T) {
 
 	cases := []struct {
 		date     string
-		invoices map[string]int // номер → строк
+		invoices map[string]int // number → rows
 		points   int
 	}{
 		{"04_11_2026", map[string]int{"179990": 38, "180009": 1}, 9},

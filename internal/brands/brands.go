@@ -1,5 +1,5 @@
-// Package brands — свежие списки АЗС Лукойла, Роснефти и Татнефти (SPEC.md, раздел 7.2).
-// Эндпоинты недокументированные: любое отклонение формата — явная ошибка.
+// Package brands fetches fresh Lukoil, Rosneft and Tatneft station lists (SPEC.md, section 7.2).
+// The endpoints are undocumented: any format deviation is an explicit error.
 package brands
 
 import (
@@ -16,14 +16,14 @@ import (
 	"aquaroutes/internal/station"
 )
 
-// Source — список станций одного бренда.
+// Source is the station list of one brand.
 type Source struct {
 	Brand string
 	URL   string
 	parse func(raw []byte, regions *station.Regions) ([]station.Station, error)
 }
 
-// All — источники с адаптерами; для gpn адаптера нет.
+// All returns the sources that have adapters; gpn has none.
 func All() []Source {
 	return []Source{
 		{station.LK, "https://auto.lukoil.ru/api/cartography/GetSearchObjects?form=gasStation", parseLK},
@@ -32,8 +32,8 @@ func All() []Source {
 	}
 }
 
-// Normalize переводит ответ API бренда в станции; отбрасывает записи без региона РФ,
-// номера или координат.
+// Normalize converts a brand API response into stations and drops records without
+// a Russian region, a number or coordinates.
 func (s Source) Normalize(raw []byte, regions *station.Regions) ([]station.Station, error) {
 	all, err := s.parse(raw, regions)
 	if err != nil {
@@ -51,7 +51,7 @@ func (s Source) Normalize(raw []byte, regions *station.Regions) ([]station.Stati
 	return out, nil
 }
 
-// Fetch скачивает и нормализует список.
+// Fetch downloads and normalizes the list.
 func (s Source) Fetch(ctx context.Context, client *http.Client, regions *station.Regions) ([]station.Station, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -83,7 +83,7 @@ var (
 	tatarstan = "татарстан"
 )
 
-// clean — пробелы схлопнуты, по краям без пробелов и запятых.
+// clean collapses whitespace and trims spaces and commas at both ends.
 func clean(s string) string {
 	return reEdgeWS.ReplaceAllString(reAnyWS.ReplaceAllString(s, " "), "")
 }
@@ -95,7 +95,7 @@ func str(p *string) string {
 	return *p
 }
 
-// Лукойл: только АЗС с 5-значным номером (без нефтебаз и зарубежных); регион — первые 2 цифры.
+// Lukoil: only stations with a 5-digit number (no oil depots, no foreign ones); region is the first 2 digits.
 func parseLK(raw []byte, _ *station.Regions) ([]station.Station, error) {
 	var v struct {
 		GasStations *[]struct {
@@ -127,7 +127,7 @@ func parseLK(raw []byte, _ *station.Regions) ([]station.Station, error) {
 	return out, nil
 }
 
-// Роснефть: регион — код субъекта в ответе, номер нормализуется («АЗС 2» → «2»).
+// Rosneft: the region is the subject code in the response, the number is normalized ("АЗС 2" → "2").
 func parseRN(raw []byte, _ *station.Regions) ([]station.Station, error) {
 	var v struct {
 		Data *struct {
@@ -156,7 +156,7 @@ func parseRN(raw []byte, _ *station.Regions) ([]station.Station, error) {
 	return out, nil
 }
 
-// Татнефть: регион — название субъекта; районы и города Татарстана → 16.
+// Tatneft: the region is a subject name; districts and towns of Tatarstan map to 16.
 func parseTN(raw []byte, regions *station.Regions) ([]station.Station, error) {
 	var v struct {
 		Data *[]struct {

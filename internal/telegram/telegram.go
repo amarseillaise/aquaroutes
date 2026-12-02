@@ -1,4 +1,4 @@
-// Package telegram — тонкий адаптер Telegram к ядру: сообщения → вызовы ядра и обратно (SPEC.md, раздел 6).
+// Package telegram is a thin Telegram adapter over the core: messages → core calls and back (SPEC.md, section 6).
 package telegram
 
 import (
@@ -20,14 +20,14 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// Core — то, что адаптеру нужно от ядра.
+// Core is what the adapter needs from the core.
 type Core interface {
 	Create(ctx context.Context, owner string, pdf []byte) (core.View, error)
 	Answer(ctx context.Context, jobID int64, seq int, a core.Answer) (core.View, error)
 	Pending(ctx context.Context, owner string) (*core.View, error)
 }
 
-// API — методы Bot API, которые использует адаптер (*bot.Bot).
+// API lists the Bot API methods the adapter uses (*bot.Bot).
 type API interface {
 	SendMessage(ctx context.Context, params *bot.SendMessageParams) (*models.Message, error)
 	SendDocument(ctx context.Context, params *bot.SendDocumentParams) (*models.Message, error)
@@ -37,12 +37,12 @@ type API interface {
 }
 
 const (
-	maxFile    = 20 << 20 // Bot API не отдаёт ботам файлы больше 20 МБ
+	maxFile    = 20 << 20 // the Bot API does not give bots files larger than 20 MB
 	maxMessage = 4096
 	skipPrefix = "skip:"
 )
 
-// msk — время для водителя. Фиксированное смещение: в образе нет базы часовых поясов.
+// msk is the driver's time. A fixed offset: the image has no time zone database.
 var msk = time.FixedZone("MSK", 3*60*60)
 
 const help = "Пришлите PDF «Накладной на перевозку» из 1С — построю маршрут, порядок погрузки и ссылки на Яндекс.Карты.\n\n" +
@@ -63,12 +63,12 @@ func New(c Core, allowed []int64) *Adapter {
 	return a
 }
 
-// Bind подключает Bot API: бот создаётся с a.Handle, поэтому связываются после.
+// Bind attaches the Bot API: the bot is created with a.Handle, so they are linked afterwards.
 func (a *Adapter) Bind(api API) { a.api = api }
 
 func owner(chatID int64) string { return "tg:" + strconv.FormatInt(chatID, 10) }
 
-// Handle — обработчик обновлений (bot.WithDefaultHandler).
+// Handle handles updates (bot.WithDefaultHandler).
 func (a *Adapter) Handle(ctx context.Context, _ *bot.Bot, u *models.Update) {
 	switch {
 	case u.CallbackQuery != nil:
@@ -117,7 +117,7 @@ func (a *Adapter) message(ctx context.Context, m *models.Message) {
 		a.send(ctx, chat, "Сейчас вопросов нет. Пришлите PDF накладной.", nil)
 		return
 	}
-	if p.Question == nil { // all-maps не дал ссылку поиска — задание завершилось ошибкой
+	if p.Question == nil { // all-maps gave no search link, so the job failed
 		a.reply(ctx, chat, *p, nil)
 		return
 	}
@@ -184,7 +184,7 @@ func (a *Adapter) download(ctx context.Context, fileID string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, maxFile+1))
 }
 
-// Notify — уведомление ядра о смене статуса задания (core.Service.Subscribe).
+// Notify receives core notifications about job status changes (core.Service.Subscribe).
 func (a *Adapter) Notify(v core.View) {
 	id, ok := strings.CutPrefix(v.Owner, "tg:")
 	if !ok {
@@ -197,7 +197,7 @@ func (a *Adapter) Notify(v core.View) {
 	a.reply(context.Background(), chat, v, nil)
 }
 
-// reply показывает состояние задания; err — ответ не принят (InputError) или сбой.
+// reply shows the job state; err is a rejected answer (InputError) or a failure.
 func (a *Adapter) reply(ctx context.Context, chat int64, v core.View, err error) {
 	var ie *core.InputError
 	switch {
@@ -269,13 +269,13 @@ func (a *Adapter) send(ctx context.Context, chat int64, text string, kb models.R
 	}
 }
 
-// split режет текст по строкам на части не длиннее limit символов.
+// split cuts text at line boundaries into parts of at most limit characters.
 func split(text string, limit int) []string {
 	var parts []string
 	var cur []rune
 	for _, line := range strings.SplitAfter(text, "\n") {
 		r := []rune(line)
-		for len(r) > limit { // строка длиннее лимита — режем как есть
+		for len(r) > limit { // a line longer than the limit is cut as is
 			if len(cur) > 0 {
 				parts, cur = append(parts, string(cur)), nil
 			}

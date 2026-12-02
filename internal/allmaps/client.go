@@ -1,4 +1,4 @@
-// Package allmaps — HTTP-клиент к all-maps. Контракт — docs/all-maps-api.md.
+// Package allmaps is the HTTP client for all-maps. The contract is docs/all-maps-api.md.
 package allmaps
 
 import (
@@ -22,7 +22,7 @@ func New(base, token string) *Client {
 	return &Client{base: base, token: token, http: &http.Client{Timeout: 30 * time.Second}}
 }
 
-// Error — ошибка all-maps. Контракт — Code; Status — HTTP-код ответа.
+// Error is an all-maps error. Code is the contract; Status is the HTTP status of the response.
 type Error struct {
 	Status   int      `json:"-"`
 	Code     string   `json:"code"`
@@ -49,17 +49,17 @@ type ToolStatus struct {
 	Reason    string `json:"reason"`
 }
 
-// Status — GET /v1/status: какие инструменты доступны.
+// Status calls GET /v1/status: which tools are available.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	var s Status
 	return s, c.do(ctx, http.MethodGet, "/v1/status", nil, &s)
 }
 
-// Required — инструменты all-maps, без которых aquaroutes не работает.
-// task_status отдельно не значится: он есть, когда есть route_optimize.
+// Required lists the all-maps tools aquaroutes cannot work without.
+// task_status is not listed separately: it exists whenever route_optimize does.
 var Required = []string{"route_optimize", "route_links", "maps_link"}
 
-// CheckTools возвращает nil, если все нужные инструменты доступны, иначе — что и почему нет.
+// CheckTools returns nil if all required tools are available, otherwise what is missing and why.
 func CheckTools(s Status, required []string) error {
 	byName := make(map[string]ToolStatus, len(s.Tools))
 	for _, t := range s.Tools {

@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// Колонки формы 1С (X клип-областей ячеек), как в реальных накладных.
+// Columns of the 1C form (X of cell clipping areas), as in real invoices.
 var cols = [nCols][2]float64{{28.32, 52.56}, {52.56, 149.52}, {149.52, 253.08}, {253.08, 438.96},
 	{438.96, 515.52}, {515.52, 569.16}, {569.16, 636.72}, {636.72, 684.48}, {684.48, 748.08}, {748.08, 815.64}}
 
-// cell — ячейка; каждая строка текста — отдельный прогон сверху вниз.
+// cell builds a cell; every text line is a separate run from top to bottom.
 func cell(x0, y0, x1, y1 float64, text string) Cell {
 	c := Cell{Clip: Rect{x0, y0, x1, y1}}
 	if text != "" {
@@ -21,7 +21,7 @@ func cell(x0, y0, x1, y1 float64, text string) Cell {
 	return c
 }
 
-// tableRow — строка таблицы высотой 26 pt с верхом на y; «\n» в тексте — перенос внутри ячейки.
+// tableRow is a 26 pt high table row with its top at y; "\n" in the text wraps inside a cell.
 func tableRow(y float64, texts ...string) []Cell {
 	l := make([]Cell, nCols)
 	for i := range l {
@@ -35,7 +35,7 @@ type fixture struct {
 	noTotal, noDriver           bool
 }
 
-// pages — накладная на двух страницах: шапка, заголовок таблицы, 2 строки; на второй — строка 3 и ИТОГО.
+// pages is an invoice on two pages: header, table header, 2 rows; the second page has row 3 and the totals.
 func (f fixture) pages() [][]Cell {
 	gpn, addr := "Газпромнефть-центр=372(ДО\nСТ. ПОН.,ПЯТНИЦА)", "Московская обл, Трасса М-11, \n75 км ( справа), АЗС ()"
 	p1 := []Cell{

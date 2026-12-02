@@ -20,14 +20,14 @@ import (
 
 var depot = geo.Point{Lat: 55.477931, Lon: 37.729563}
 
-// fakeMaps — all-maps: маршрут в обратном порядке точек, по 1 км и 60 с на отрезок.
+// fakeMaps is all-maps: the route visits points in reverse order, 1 km and 60 s per leg.
 type fakeMaps struct {
 	mu        sync.Mutex
 	starts    int
 	stops     [][]maps.Stop
-	notFound  int           // сколько первых опросов ответить not_found
-	failOnce  *maps.Failure // первый расчёт — ошибка
-	down      error         // опрос всегда с ошибкой
+	notFound  int           // how many first polls answer not_found
+	failOnce  *maps.Failure // the first calculation fails
+	down      error         // polling always fails
 	searchErr error
 }
 
@@ -106,7 +106,7 @@ func setup(t *testing.T, sources map[string]func() ([]station.Station, error)) *
 	seed := []station.Station{
 		{Brand: station.LK, Region: 69, Num: "69473", Lat: 56.93, Lon: 36.01, Addr: "Тверь"},
 		{Brand: station.GPN, Region: 50, Num: "253", Lat: 54.73, Lon: 38.15},
-		{Brand: station.GPN, Region: 77, Num: "253", Lat: 55.60, Lon: 37.50}, // тот же номер в Москве
+		{Brand: station.GPN, Region: 77, Num: "253", Lat: 55.60, Lon: 37.50}, // the same number in Moscow
 	}
 	manual := []store.Manual{{AddrKey: station.AddrKey("142850, Московская обл, Малино п, АЗС ()"), Addr: "142850, Московская обл, Малино п, АЗС ()",
 		Recipient: "Север Снаб=ООО", Lat: 55.11, Lon: 38.17, Src: station.SrcSeed}}
@@ -163,7 +163,7 @@ var (
 	franch = [2]string{"СПАРТИВЕНТО=ООО №12485( Франшиза ГПН)", "Москва г, пос. Щаповское, д. Троицкое, дом № 2Б ()"}
 )
 
-// Точки находятся по базе, справочнику и свежему списку бренда; маршрут строится; повтор — из кэша.
+// Points resolve from the database, the manual points and a fresh brand list; the route is built; a repeat comes from the cache.
 func TestCreateRouteAndCache(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t, map[string]func() ([]station.Station, error){
@@ -171,7 +171,7 @@ func TestCreateRouteAndCache(t *testing.T) {
 			return []station.Station{{Brand: station.RN, Region: 69, Num: "4", Lat: 56.85, Lon: 35.90}}, nil
 		},
 	})
-	d := doc("100", lk, gpn253, sever, rnNew, lk) // строка с тем же адресом — та же точка
+	d := doc("100", lk, gpn253, sever, rnNew, lk) // a row with the same address is the same point
 	v, err := e.svc.create(ctx, "tg:1", d)
 	if err != nil {
 		t.Fatal(err)
@@ -187,11 +187,11 @@ func TestCreateRouteAndCache(t *testing.T) {
 		t.Fatalf("итог %+v", done)
 	}
 	stops := e.maps.stops[0]
-	if len(stops) != 4 || stops[1].Lat != 54.73 { // ГПН-253 из области, а не московская
+	if len(stops) != 4 || stops[1].Lat != 54.73 { // GPN-253 from the region, not the Moscow one
 		t.Fatalf("точки в all-maps %+v", stops)
 	}
 	out := done.Output
-	// Маршрут фейка — обратный порядок: первой едем к РН №4, последней — к Лукойлу.
+	// The fake route is reversed: Rosneft No. 4 is first, Lukoil is last.
 	if !strings.HasPrefix(out.Loading, "Погрузка — Накладная № 100 от 04.11.2026. Первой грузится последняя точка маршрута:\n4. Лукойл 69473") {
 		t.Errorf("погрузка:\n%s", out.Loading)
 	}
@@ -211,7 +211,7 @@ func TestCreateRouteAndCache(t *testing.T) {
 	}
 }
 
-// Вопросы по одной точке: проверка ответа, сохранение координат, пропуск — «Вне маршрута».
+// Questions one point at a time: answer checks, saved coordinates, skip → "Вне маршрута" (off route).
 func TestQuestions(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t, nil)
@@ -250,7 +250,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("итог %+v", done)
 	}
 
-	// Координаты водителя сохранены: в другой накладной ГПН-999 не спрашиваем, пропущенную — спросим.
+	// Driver coordinates are saved: another invoice does not ask about GPN-999 again, but asks about the skipped point.
 	v, err = e.svc.create(ctx, "tg:1", doc("201", gpnNew, franch))
 	if err != nil || v.Question == nil || v.Question.Seq != 2 || v.Question.Total != 1 {
 		t.Fatalf("новая накладная: %+v %v", v, err)
@@ -280,7 +280,7 @@ func TestSourceFailureReason(t *testing.T) {
 	}
 }
 
-// all-maps потерял задачу → тот же запрос заново.
+// all-maps lost the task → the same request is sent again.
 func TestTaskNotFoundResubmits(t *testing.T) {
 	e := setup(t, nil)
 	e.maps.notFound = 1
@@ -292,7 +292,7 @@ func TestTaskNotFoundResubmits(t *testing.T) {
 	}
 }
 
-// Ошибка по конкретной точке — водителю на проверку координат, затем маршрут.
+// A failure on a specific point goes back to the driver to check coordinates, then the route is built.
 func TestPointFailureReasks(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t, nil)
@@ -310,7 +310,7 @@ func TestPointFailureReasks(t *testing.T) {
 	if v := e.next(t); v.Status != store.Done {
 		t.Fatalf("%+v", v)
 	}
-	// Введённые координаты важнее списка: в следующий раз ГПН-253 берётся от водителя.
+	// Entered coordinates win over the list: next time GPN-253 comes from the driver.
 	got, _ := e.st.Stations(ctx, station.GPN, "253", station.Zone(50))
 	if c, n := station.Match(got, 50); n != 1 || c.Lat != 54.74 {
 		t.Fatalf("станция после ввода водителя: %+v %d", c, n)
@@ -337,12 +337,12 @@ func TestSearchLinkDownFailsJob(t *testing.T) {
 	}
 }
 
-// После перезапуска воркер продолжает опрос уже поставленной задачи, не ставя новую.
+// After a restart the worker keeps polling the task it already started instead of starting a new one.
 func TestResumeRunning(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t, nil)
 	e.maps.stops = [][]maps.Stop{{{ID: "p1", Point: geo.Point{Lat: 56.93, Lon: 36.01}}}}
-	// Задание, которое до перезапуска уже стояло в all-maps: running с task_id.
+	// A job that was already in all-maps before the restart: running with a task_id.
 	id, err := e.st.CreateJob(ctx, store.Job{Owner: "tg:1", Status: store.NeedsInput, Fingerprint: "fp", Doc: `{"Invoices":[{"No":"700","Date":"04.11.2026"}],"Driver":"И"}`},
 		[]store.Point{{Seq: 1, Recipient: lk[0], Address: lk[1], State: store.Resolved, Lat: 56.93, Lon: 36.01}})
 	if err != nil {

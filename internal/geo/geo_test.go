@@ -31,7 +31,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestDistance(t *testing.T) {
-	// Депо → точка в Твери: 193,57 км по равнопромежуточной проекции, считано отдельно.
+	// Depot → a point in Tver: 193.57 km by equirectangular projection, computed separately.
 	d := Distance(Point{55.477931, 37.729563}, Point{56.934483, 36.015498})
 	if math.Abs(d-193_570) > 100 {
 		t.Fatalf("расстояние %.0f м", d)

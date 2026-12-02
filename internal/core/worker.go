@@ -15,8 +15,8 @@ import (
 	"aquaroutes/internal/store"
 )
 
-// Run — фоновый воркер: задания в работе по одному, по порядку. Незавершённые после
-// перезапуска подхватываются из базы, включая опрос уже поставленной задачи all-maps.
+// Run is the background worker: running jobs one at a time, in order. Unfinished jobs are
+// picked up from the database after a restart, including polling an already started all-maps task.
 func (s *Service) Run(ctx context.Context) error {
 	for {
 		j, err := s.store.NextRunning(ctx)
@@ -37,14 +37,14 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		if err := s.process(ctx, j); err != nil {
 			if ctx.Err() != nil {
-				return nil // остановка: задание остаётся в работе и продолжится после перезапуска
+				return nil // shutdown: the job stays running and continues after a restart
 			}
 			return err
 		}
 	}
 }
 
-// process строит маршрут задания и сообщает подписчикам итог.
+// process builds the job route and notifies subscribers of the result.
 func (s *Service) process(ctx context.Context, j *store.Job) error {
 	err := s.route(ctx, j)
 	if ctx.Err() != nil {
@@ -74,7 +74,7 @@ func (s *Service) process(ctx context.Context, j *store.Job) error {
 
 func stopID(seq int) string { return "p" + strconv.Itoa(seq) }
 
-// route — задача all-maps: старт, опрос, ссылки, результат. Ошибка — причина для водителя.
+// route runs the all-maps task: start, polling, links, result. An error is the reason shown to the driver.
 func (s *Service) route(ctx context.Context, j *store.Job) error {
 	_, pts, err := s.store.Job(ctx, j.ID)
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *Service) route(ctx context.Context, j *store.Job) error {
 		st, err := s.maps.Task(ctx, taskID)
 		switch {
 		case errors.Is(err, maps.ErrTaskNotFound):
-			// all-maps потерял задачу (перезапуск): расчёт детерминирован — отправляем заново.
+			// all-maps lost the task (restart): the calculation is deterministic, so send it again.
 			slog.Info("задача all-maps потеряна, отправляю заново", "job", j.ID, "task", taskID)
 			taskID = ""
 			if err := s.store.SetTask(ctx, j.ID, ""); err != nil {
@@ -124,8 +124,8 @@ func (s *Service) route(ctx context.Context, j *store.Job) error {
 	}
 }
 
-// failure: ошибка по конкретным точкам — вернуть их водителю на проверку координат;
-// иначе — задание не выполнено.
+// failure: an error on specific points sends them back to the driver to check coordinates;
+// otherwise the job fails.
 func (s *Service) failure(ctx context.Context, jobID int64, f *maps.Failure, bySeq map[string]store.Point) error {
 	msg := fmt.Sprintf("all-maps не построил маршрут (%s): %s", f.Code, f.Message)
 	if f.Hint != "" {
@@ -189,7 +189,7 @@ func (s *Service) finish(ctx context.Context, j *store.Job, rt *maps.Route, pts 
 	for _, l := range links {
 		r.Links = append(r.Links, report.Link{URL: l.URL, From: l.From, To: l.To})
 	}
-	if _, err := report.PDF(r); err != nil { // проверить, что выходы рисуются, до того как отдать «готово»
+	if _, err := report.PDF(r); err != nil { // make sure the outputs render before reporting "done"
 		return fmt.Errorf("PDF маршрута: %w", err)
 	}
 	rb, err := json.Marshal(r)

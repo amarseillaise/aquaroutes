@@ -1,5 +1,5 @@
-// Package report — выходы задания: PDF маршрута, сообщение о погрузке, ссылки (SPEC.md, раздел 5).
-// Всё — чистые функции от Route, поэтому результат из кэша рисуется так же, как свежий.
+// Package report builds the job outputs: route PDF, loading message, links (SPEC.md, section 5).
+// All are pure functions of Route, so a cached result renders exactly like a fresh one.
 package report
 
 import (
@@ -10,14 +10,14 @@ import (
 
 type Invoice struct{ No, Date string }
 
-// Stop — точка маршрута; расстояние и время — от предыдущей точки (для первой — от депо).
+// Stop is a route point; distance and time are from the previous point (from the depot for the first one).
 type Stop struct {
 	N                                  int
 	Recipient, Address, Phone, Comment string
 	DistanceM, DurationS               int
 }
 
-// Link — ссылка на часть маршрута; From/To — индексы в списке «депо, точки 1…n, депо».
+// Link is a link to a part of the route; From/To are indexes in the list "depot, points 1…n, depot".
 type Link struct {
 	URL      string
 	From, To int
@@ -27,14 +27,14 @@ type Route struct {
 	Invoices             []Invoice
 	Driver               string
 	Stops                []Stop
-	ReturnM, ReturnS     int // последняя точка → депо
+	ReturnM, ReturnS     int // last point → depot
 	DistanceM, DurationS int
 	Links                []Link
-	Skipped              []Stop // «Вне маршрута»
+	Skipped              []Stop // off-route points ("Вне маршрута")
 	Attribution          string
 }
 
-// Title — «Накладные № 1, 2 от 04.11.2026».
+// Title renders "Накладные № 1, 2 от 04.11.2026".
 func (r Route) Title() string {
 	byDate := map[string][]string{}
 	var dates []string
@@ -55,7 +55,7 @@ func (r Route) Title() string {
 	return word + " " + strings.Join(parts, "; ")
 }
 
-// Summary — одна строка: накладные, точки, км, время.
+// Summary is one line: invoices, points, km, time.
 func (r Route) Summary() string {
 	s := fmt.Sprintf("%s: %s, %s, %s", r.Title(), points(len(r.Stops)), Km(r.DistanceM), Duration(r.DurationS))
 	if len(r.Skipped) > 0 {
@@ -74,7 +74,7 @@ func points(n int) string {
 	return fmt.Sprintf("%d точек", n)
 }
 
-// Km — «95,2 км» до 100 км, дальше — целые.
+// Km renders "95,2 км" below 100 km, whole kilometers above.
 func Km(m int) string {
 	km := float64(m) / 1000
 	if km < 100 {
@@ -83,7 +83,7 @@ func Km(m int) string {
 	return fmt.Sprintf("%.0f км", km)
 }
 
-// Duration — «1 ч 05 мин», «12 мин».
+// Duration renders "1 ч 05 мин" or "12 мин".
 func Duration(s int) string {
 	min := int(math.Round(float64(s) / 60))
 	if min < 60 {
@@ -99,10 +99,10 @@ func (r Route) label(i int) string {
 	return fmt.Sprintf("точка %d", i)
 }
 
-// LinkLabel — «депо → точка 19».
+// LinkLabel renders "депо → точка 19".
 func (r Route) LinkLabel(l Link) string { return r.label(l.From) + " → " + r.label(l.To) }
 
-// Loading — сообщение о порядке погрузки: обратный порядку выгрузки, первой грузится последняя точка.
+// Loading is the loading order message: the reverse of the delivery order, the last point is loaded first.
 func Loading(r Route) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Погрузка — %s. Первой грузится последняя точка маршрута:\n", r.Title())
@@ -119,7 +119,7 @@ func Loading(r Route) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// Links — ссылки на маршрут в Яндекс.Картах и короткий совет про грузовой режим.
+// Links lists the Yandex Maps route links and a short tip about the truck mode.
 func Links(r Route) string {
 	var b strings.Builder
 	if len(r.Links) == 1 {

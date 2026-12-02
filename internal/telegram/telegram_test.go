@@ -54,7 +54,7 @@ func (f *fakeAPI) AnswerCallbackQuery(_ context.Context, p *bot.AnswerCallbackQu
 }
 
 type fakeCore struct {
-	created []string // owner|данные PDF
+	created []string // owner|PDF data
 	answers []string
 	pending *core.View
 	view    core.View
@@ -134,7 +134,7 @@ func TestAnswers(t *testing.T) {
 	c := &fakeCore{pending: &core.View{JobID: 7, Status: store.NeedsInput, Question: question}, view: core.View{JobID: 7, Status: store.Running}}
 	a, api := setup(t, c)
 
-	a.Handle(ctx, nil, msg(42, "Трасса М-11, 75 км", nil)) // адрес вместо координат
+	a.Handle(ctx, nil, msg(42, "Трасса М-11, 75 км", nil)) // an address instead of coordinates
 	if len(c.answers) != 0 || !strings.HasPrefix(api.out[0].text, "нужны координаты в виде") || !strings.Contains(api.out[1].text, "Нужны координаты точки") {
 		t.Fatalf("адрес принят или вопрос не повторён: %v %+v", c.answers, api.out)
 	}
@@ -191,7 +191,7 @@ func TestDoneAndNotify(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
-	text := strings.Repeat("строка\n", 1000) // 7000 символов
+	text := strings.Repeat("строка\n", 1000) // 7000 characters
 	parts := split(text, maxMessage)
 	if len(parts) != 2 || strings.Join(parts, "\n") != strings.TrimRight(text, "\n") {
 		t.Fatalf("частей %d", len(parts))
