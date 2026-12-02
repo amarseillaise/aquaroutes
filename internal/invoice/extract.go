@@ -49,7 +49,7 @@ func extractPage(p pdf.Page) (cells []Cell, err error) {
 	)
 	pdf.Interpret(p.V.Key("Contents"), func(stk *pdf.Stack, op string) {
 		if !known[op] {
-			panic(fmt.Sprintf("неожиданный оператор PDF %q", op))
+			panic(fmt.Sprintf("неожиданный оператор PDF «%s»", op))
 		}
 		args := make([]pdf.Value, stk.Len())
 		for i := len(args) - 1; i >= 0; i-- {

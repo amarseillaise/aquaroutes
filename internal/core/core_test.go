@@ -211,6 +211,39 @@ func TestCreateRouteAndCache(t *testing.T) {
 	}
 }
 
+// One address written with different recipients: the station comes from the branded spelling;
+// spellings of different stations are an error naming the rows.
+func TestPointRecipients(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	concept := [2]string{"КОНЦЕПТ=ООО (Лукойл 69473 чт)", lk[1]}
+	v, err := e.svc.create(ctx, "tg:1", doc("100", concept, lk, sever))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Status != store.Running {
+		t.Fatalf("ожидалось running: %+v", v)
+	}
+	done := e.next(t)
+	if stops := e.maps.stops[0]; len(stops) != 2 || stops[0].Lat != 56.93 {
+		t.Fatalf("точки в all-maps %+v", stops)
+	}
+	if !strings.Contains(done.Output.Loading, "КОНЦЕПТ=ООО (Лукойл 69473 чт); Лукойл 69473 пн, чт Кл — "+lk[1]) {
+		t.Errorf("погрузка:\n%s", done.Output.Loading)
+	}
+
+	tn := [2]string{"Татнефть-АЗС-Запад №321", lk[1]}
+	v, err = e.svc.create(ctx, "tg:1", doc("101", lk, concept, tn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Накладная: у адреса «Тверская обл, Калининский р-н, Александровка д» получатели разных станций: " +
+		"«Лукойл 69473 пн, чт Кл» (накладная 101, № п/п 1) и «Татнефть-АЗС-Запад №321» (накладная 101, № п/п 3)"
+	if v.Status != store.Failed || v.Error != want {
+		t.Fatalf("итог %+v\nожидалась ошибка %s", v, want)
+	}
+}
+
 // Questions one point at a time: answer checks, saved coordinates, skip → "Вне маршрута" (off route).
 func TestQuestions(t *testing.T) {
 	ctx := context.Background()

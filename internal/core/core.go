@@ -147,12 +147,16 @@ func (s *Service) Create(ctx context.Context, owner string, pdf []byte) (View, e
 }
 
 func (s *Service) create(ctx context.Context, owner string, doc *invoice.Document) (View, error) {
-	pts, err := doc.Points()
-	if err != nil {
-		return View{Owner: owner, Status: store.Failed, Error: "Накладная: " + err.Error()}, nil
-	}
+	pts := doc.Points()
 	if len(pts) == 0 {
 		return View{Owner: owner, Status: store.Failed, Error: "В накладной нет ни одной точки с адресом."}, nil
+	}
+	ids := make([]station.ID, len(pts))
+	for i, p := range pts {
+		var err error
+		if ids[i], err = pointStation(p); err != nil {
+			return View{Owner: owner, Status: store.Failed, Error: "Накладная: " + err.Error()}, nil
+		}
 	}
 	key := s.key(doc)
 
@@ -169,7 +173,7 @@ func (s *Service) create(ctx context.Context, owner string, doc *invoice.Documen
 	if err := s.store.FailWaiting(ctx, owner, "Заменено новой накладной."); err != nil {
 		return View{}, err
 	}
-	jps, err := s.resolve(ctx, pts)
+	jps, err := s.resolve(ctx, pts, ids)
 	if err != nil {
 		return View{}, err
 	}
@@ -194,14 +198,36 @@ func (s *Service) key(doc *invoice.Document) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// pointStation identifies the point station by its recipients (SPEC.md, 3.1): names without a brand
+// are skipped, names of different stations are an error. A zero ID means a point without a brand.
+func pointStation(p invoice.Point) (station.ID, error) {
+	var (
+		id   station.ID
+		from invoice.Recipient
+	)
+	for _, r := range p.Recipients {
+		cur, ok := station.Identify(r.Name)
+		switch {
+		case !ok:
+		case id == (station.ID{}):
+			id, from = cur, r
+		case cur != id:
+			return station.ID{}, fmt.Errorf("у адреса «%s» получатели разных станций: «%s» (%s) и «%s» (%s)",
+				p.Address, from.Name, invoice.Refs(from.Rows), r.Name, invoice.Refs(r.Rows))
+		}
+	}
+	return id, nil
+}
+
 // resolve finds point coordinates: database → fresh brand list → ask the driver (SPEC.md, 3.4).
-func (s *Service) resolve(ctx context.Context, pts []invoice.Point) ([]store.Point, error) {
+// ids are the point stations from pointStation.
+func (s *Service) resolve(ctx context.Context, pts []invoice.Point, ids []station.ID) ([]store.Point, error) {
 	refreshed := map[string]error{} // brand → refresh error; a present key means already refreshed
 	out := make([]store.Point, len(pts))
 	for i, p := range pts {
-		jp := store.Point{Seq: i + 1, Recipient: p.Recipient, Address: p.Address, Phone: p.Phone, Comment: p.Comment, State: store.Pending}
-		id, branded := station.Identify(p.Recipient)
-		if !branded {
+		jp := store.Point{Seq: i + 1, Recipient: p.Recipient(), Address: p.Address, Phone: p.Phone, Comment: p.Comment, State: store.Pending}
+		id := ids[i]
+		if id == (station.ID{}) {
 			jp.AddrKey = station.AddrKey(p.Address)
 			m, err := s.store.Manual(ctx, jp.AddrKey)
 			if err != nil {

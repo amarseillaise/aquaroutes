@@ -139,7 +139,7 @@ func (s *Service) failure(ctx context.Context, jobID int64, f *maps.Failure, byS
 	for _, id := range f.PointIDs {
 		p, ok := bySeq[id]
 		if !ok {
-			return fmt.Errorf("%s; неизвестная точка %q", msg, id)
+			return fmt.Errorf("%s; неизвестная точка «%s»", msg, id)
 		}
 		p.State, p.Reason = store.Pending, msg+" Проверьте координаты точки."
 		if err := s.store.UpdatePoint(ctx, jobID, p); err != nil {
@@ -166,7 +166,7 @@ func (s *Service) finish(ctx context.Context, j *store.Job, rt *maps.Route, pts 
 	for i, id := range rt.Order {
 		p, ok := bySeq[id]
 		if !ok || seen[id] {
-			return fmt.Errorf("all-maps вернул в порядке неизвестную или повторную точку %q", id)
+			return fmt.Errorf("all-maps вернул в порядке неизвестную или повторную точку «%s»", id)
 		}
 		seen[id] = true
 		leg := rt.Legs[i]

@@ -112,15 +112,12 @@ func TestExamples(t *testing.T) {
 					t.Errorf("накладная %s: строк %d, ожидалось %d", no, got[no], n)
 				}
 			}
-			pts, err := doc.Points()
-			if err != nil {
-				t.Fatal(err)
-			}
+			pts := doc.Points()
 			if len(pts) != tc.points {
 				t.Errorf("точек %d, ожидалось %d", len(pts), tc.points)
 			}
 			for _, p := range pts {
-				k := p.Recipient + " | " + p.Address
+				k := p.Recipient() + " | " + p.Address
 				seen[k] = true
 				if !truth[k] {
 					t.Errorf("точки нет в эталоне: %s", k)

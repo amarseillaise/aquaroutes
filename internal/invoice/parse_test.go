@@ -83,11 +83,9 @@ func TestParseCells(t *testing.T) {
 		t.Fatalf("строка 2\n%+v\nожидалась\n%+v", inv.Rows[1], want)
 	}
 
-	pts, err := doc.Points()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantPts := []Point{{Recipient: want.Recipient, Address: want.Address, Phone: "8-900-000-00-01; Ирина", Comment: "после 9:00"}}
+	pts := doc.Points()
+	wantPts := []Point{{Address: want.Address, Recipients: []Recipient{{want.Recipient, []Ref{{"100", 2}, {"100", 3}}}},
+		Phone: "8-900-000-00-01; Ирина", Comment: "после 9:00"}}
 	if !reflect.DeepEqual(pts, wantPts) {
 		t.Fatalf("точки\n%+v\nожидались\n%+v", pts, wantPts)
 	}
@@ -99,7 +97,7 @@ func TestParseCellsErrors(t *testing.T) {
 		f    fixture
 		want string
 	}{
-		{"пропуск № п/п", fixture{n3: "4", totalPlaces: "1 024,00"}, `стр. 2: накладная 100: № п/п "4", ожидался 3`},
+		{"пропуск № п/п", fixture{n3: "4", totalPlaces: "1 024,00"}, "стр. 2: накладная 100, № п/п «4», ожидался 3"},
 		{"ИТОГО не сходится", fixture{n3: "3", totalPlaces: "1 025,00"}, "накладная 100: по строкам мест 1024"},
 		{"нет ИТОГО", fixture{n3: "3", noTotal: true}, "накладная 100 не закрыта строкой ИТОГО"},
 		{"нет водителя", fixture{n3: "3", totalPlaces: "1 024,00", noDriver: true}, "не найден водитель"},
@@ -114,15 +112,31 @@ func TestParseCellsErrors(t *testing.T) {
 	}
 }
 
-func TestPointsRecipientConflict(t *testing.T) {
+// One address with different recipient spellings is one point listing every spelling with its rows.
+func TestPointsRecipients(t *testing.T) {
 	f := ok
 	f.recipient3 = "Лукойл 50421"
 	doc, err := parseCells(f.pages())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Points(); err == nil || !strings.Contains(err.Error(), "разные получатели") {
-		t.Fatalf("ошибка %v", err)
+	pts := doc.Points()
+	if len(pts) != 1 {
+		t.Fatalf("точки %+v", pts)
+	}
+	want := []Recipient{{"Газпромнефть-центр=372(ДОСТ. ПОН.,ПЯТНИЦА)", []Ref{{"100", 2}}}, {"Лукойл 50421", []Ref{{"100", 3}}}}
+	if !reflect.DeepEqual(pts[0].Recipients, want) {
+		t.Fatalf("получатели\n%+v\nожидались\n%+v", pts[0].Recipients, want)
+	}
+	if got := pts[0].Recipient(); got != "Газпромнефть-центр=372(ДОСТ. ПОН.,ПЯТНИЦА); Лукойл 50421" {
+		t.Fatalf("получатель %s", got)
+	}
+}
+
+func TestRefs(t *testing.T) {
+	got := Refs([]Ref{{"181492", 1}, {"181492", 2}, {"181500", 4}})
+	if want := "накладная 181492, № п/п 1, 2; накладная 181500, № п/п 4"; got != want {
+		t.Fatalf("%s, ожидалось %s", got, want)
 	}
 }
 

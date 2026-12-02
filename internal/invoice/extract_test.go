@@ -64,7 +64,7 @@ func TestExtractPage(t *testing.T) {
 
 func TestExtractPageRejectsForeignForm(t *testing.T) {
 	cases := map[string]string{
-		"1 0 0 1 0 0 cm":                             `неожиданный оператор PDF "cm"`,
+		"1 0 0 1 0 0 cm":                             "неожиданный оператор PDF «cm»",
 		"BT /F1 8 Tf 1 1 Td (x) Tj ET":               "текст вне клип-области",
 		"q 0 0 10 10 re 20 20 5 5 re W n Q":          "клип-область не из одного прямоугольника",
 		"q 0 0 10 10 re W n BT 1 1 Td (x) Tj ET Q":   "Tj до выбора шрифта",

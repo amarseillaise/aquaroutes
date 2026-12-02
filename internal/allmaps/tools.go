@@ -91,7 +91,7 @@ func (c *Client) Task(ctx context.Context, taskID string) (maps.TaskState, error
 		}
 		return maps.TaskState{Route: route}, nil
 	}
-	return maps.TaskState{}, fmt.Errorf("task_status: неизвестный статус %q", out.Status)
+	return maps.TaskState{}, fmt.Errorf("task_status: неизвестный статус «%s»", out.Status)
 }
 
 // RouteLinks calls POST /v1/route_links: route links split into parts of max_points_per_link.

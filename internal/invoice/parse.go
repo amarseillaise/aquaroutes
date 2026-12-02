@@ -99,7 +99,7 @@ func parseCells(pages [][]Cell) (*Document, error) {
 			case reDriver.MatchString(first):
 				d := reDriver.FindStringSubmatch(first)[1]
 				if doc.Driver != "" && doc.Driver != d {
-					return fail("в накладных разные водители: %q и %q", doc.Driver, d)
+					return fail("в накладных разные водители: «%s» и «%s»", doc.Driver, d)
 				}
 				doc.Driver = d
 
@@ -118,7 +118,7 @@ func parseCells(pages [][]Cell) (*Document, error) {
 				}
 				row, err := parseRow(l, len(cur.Rows)+1)
 				if err != nil {
-					return fail("накладная %s: %v", cur.No, err)
+					return fail("накладная %s, %v", cur.No, err)
 				}
 				cur.Rows = append(cur.Rows, row)
 
@@ -135,7 +135,7 @@ func parseCells(pages [][]Cell) (*Document, error) {
 				cur.TotalPlaces, err1 = number(pc.text())
 				cur.TotalMass, err2 = number(mc.text())
 				if err1 != nil || err2 != nil {
-					return fail("накладная %s: ИТОГО мест %q, массы %q", cur.No, pc.text(), mc.text())
+					return fail("накладная %s: ИТОГО мест «%s», массы «%s»", cur.No, pc.text(), mc.text())
 				}
 				open = false
 			}
@@ -164,15 +164,15 @@ func parseRow(l []Cell, want int) (Row, error) {
 	}
 	n, err := strconv.Atoi(t[cN])
 	if err != nil || n != want {
-		return Row{}, fmt.Errorf("№ п/п %q, ожидался %d", t[cN], want)
+		return Row{}, fmt.Errorf("№ п/п «%s», ожидался %d", t[cN], want)
 	}
 	if !reRashod.MatchString(t[cRashod]) {
-		return Row{}, fmt.Errorf("строка %d: накладная %q", n, t[cRashod])
+		return Row{}, fmt.Errorf("№ п/п %d: в колонке «Накладная» «%s»", n, t[cRashod])
 	}
 	places, err1 := number(t[cPlaces])
 	mass, err2 := number(t[cMass])
 	if err1 != nil || err2 != nil {
-		return Row{}, fmt.Errorf("строка %d: мест %q, масса %q", n, t[cPlaces], t[cMass])
+		return Row{}, fmt.Errorf("№ п/п %d: мест «%s», масса «%s»", n, t[cPlaces], t[cMass])
 	}
 	return Row{n, t[cRecipient], t[cAddress], t[cPhone], t[cComment], places, mass}, nil
 }
@@ -222,7 +222,7 @@ func (c Cell) text() string {
 func number(s string) (float64, error) {
 	f, err := strconv.ParseFloat(strings.NewReplacer(" ", "", "\u00a0", "", ",", ".").Replace(s), 64)
 	if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
-		return 0, fmt.Errorf("не число: %q", s)
+		return 0, fmt.Errorf("не число: «%s»", s)
 	}
 	return f, err
 }
