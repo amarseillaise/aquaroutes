@@ -16,3 +16,6 @@ research/
 
 # invoices contain personal data, local only
 routes-examples/*.pdf
+
+# raw brand API responses: local test data for the brand adapters (-tags examples)
+data/seed/raw/

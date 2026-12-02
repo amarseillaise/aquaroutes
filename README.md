@@ -16,5 +16,5 @@ On first start an empty database is loaded with the seed data: 8604 fuel station
 
 ```sh
 go test ./...
-go test -tags examples ./internal/...   # real invoices routes-examples/*.pdf — not in git; the suite fails without them
+go test -tags examples ./internal/...   # local data not in git: real invoices routes-examples/*.pdf and raw brand responses data/seed/raw/; fails without them
 ```
