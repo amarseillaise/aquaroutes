@@ -103,17 +103,18 @@ func (r Route) label(i int) string {
 func (r Route) LinkLabel(l Link) string { return r.label(l.From) + " → " + r.label(l.To) }
 
 // Loading is the loading order message: the reverse of the delivery order, the last point is loaded first.
+// Points are numbered in loading order and separated by blank lines.
 func Loading(r Route) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Погрузка — %s. Первой грузится последняя точка маршрута:\n", r.Title())
-	for i := len(r.Stops) - 1; i >= 0; i-- {
-		s := r.Stops[i]
-		fmt.Fprintf(&b, "%d. %s — %s\n", s.N, s.Recipient, s.Address)
+	for i := range r.Stops {
+		s := r.Stops[len(r.Stops)-1-i]
+		fmt.Fprintf(&b, "\n%d. %s — %s\n", i+1, s.Recipient, s.Address)
 	}
 	if len(r.Skipped) > 0 {
 		b.WriteString("\nВне маршрута:\n")
 		for _, s := range r.Skipped {
-			fmt.Fprintf(&b, "• %s — %s\n", s.Recipient, s.Address)
+			fmt.Fprintf(&b, "\n• %s — %s\n", s.Recipient, s.Address)
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")

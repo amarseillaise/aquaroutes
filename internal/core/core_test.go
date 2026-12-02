@@ -192,7 +192,7 @@ func TestCreateRouteAndCache(t *testing.T) {
 	}
 	out := done.Output
 	// The fake route is reversed: Rosneft No. 4 is first, Lukoil is last.
-	if !strings.HasPrefix(out.Loading, "Погрузка — Накладная № 100 от 04.11.2026. Первой грузится последняя точка маршрута:\n4. Лукойл 69473") {
+	if !strings.HasPrefix(out.Loading, "Погрузка — Накладная № 100 от 04.11.2026. Первой грузится последняя точка маршрута:\n\n1. Лукойл 69473") {
 		t.Errorf("погрузка:\n%s", out.Loading)
 	}
 	if !strings.Contains(out.Links, "https://yandex.ru/maps/?rtext=all") || out.FileName != "Маршрут 04.11.2026.pdf" || len(out.PDF) < 1000 {
@@ -279,7 +279,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("после пропуска: %+v %v", v, err)
 	}
 	done := e.next(t)
-	if done.Status != store.Done || !strings.Contains(done.Output.Loading, "Вне маршрута:\n• СПАРТИВЕНТО") || len(e.maps.stops[0]) != 2 {
+	if done.Status != store.Done || !strings.Contains(done.Output.Loading, "Вне маршрута:\n\n• СПАРТИВЕНТО") || len(e.maps.stops[0]) != 2 {
 		t.Fatalf("итог %+v", done)
 	}
 
