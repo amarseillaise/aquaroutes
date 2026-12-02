@@ -31,19 +31,21 @@ func TestStatusAndCheckTools(t *testing.T) {
 	c := server(t, 200, `{"modules":[],"summary":"",
 		"tools":[{"name":"route_optimize","available":true,"module":"valhalla"},
 		         {"name":"route_links","available":true,"module":"yandex_links"},
-		         {"name":"maps_link","available":false,"reason":"выключен в MAPS_MCP_DISABLE"}]}`)
+		         {"name":"maps_link","available":false,"reason":"выключен в MAPS_MCP_DISABLE"},
+		         {"name":"geocode","available":true,"module":"nominatim"}]}`)
 	s, err := c.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckTools(s, []string{"route_optimize", "route_links"}); err != nil {
+	if err := CheckTools(s, []Requirement{{"route_optimize", ""}, {"route_links", "yandex_links"}}); err != nil {
 		t.Fatalf("доступные инструменты: %v", err)
 	}
 	err = CheckTools(s, Required)
-	if err == nil || !strings.Contains(err.Error(), "maps_link недоступен: выключен в MAPS_MCP_DISABLE") {
+	if err == nil || !strings.Contains(err.Error(), "maps_link недоступен: выключен в MAPS_MCP_DISABLE") ||
+		!strings.Contains(err.Error(), "geocode работает через модуль nominatim, нужен yandex_geocoder") {
 		t.Fatalf("ошибка %v", err)
 	}
-	err = CheckTools(s, []string{"route_optimize", "nope"})
+	err = CheckTools(s, []Requirement{{"route_optimize", ""}, {"nope", ""}})
 	if err == nil || !strings.Contains(err.Error(), "инструмента nope нет") {
 		t.Fatalf("ошибка %v", err)
 	}

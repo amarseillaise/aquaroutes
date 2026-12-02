@@ -142,6 +142,12 @@ func TestMatch(t *testing.T) {
 	if got, n := Match([]Candidate{c(50, SrcSeed, 1), c(50, SrcDriver, 3)}, 50); n != 1 || got.Lat != 3 {
 		t.Errorf("введённая водителем важнее списка: %v %d", got, n)
 	}
+	if got, n := Match([]Candidate{c(50, SrcSeed, 1), c(50, SrcSeed, 2), c(50, SrcGeocoder, 4)}, 50); n != 1 || got.Lat != 4 {
+		t.Errorf("найденная геокодером важнее неоднозначного списка: %v %d", got, n)
+	}
+	if got, n := Match([]Candidate{c(50, SrcGeocoder, 4), c(50, SrcDriver, 3)}, 50); n != 1 || got.Lat != 3 {
+		t.Errorf("введённая водителем важнее геокодера: %v %d", got, n)
+	}
 	if _, n := Match(nil, 50); n != 0 {
 		t.Errorf("пусто: %d", n)
 	}

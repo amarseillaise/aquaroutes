@@ -46,6 +46,7 @@ type Status struct {
 type ToolStatus struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
+	Module    string `json:"module"`
 	Reason    string `json:"reason"`
 }
 
@@ -55,24 +56,32 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	return s, c.do(ctx, http.MethodGet, "/v1/status", nil, &s)
 }
 
-// Required lists the all-maps tools aquaroutes cannot work without.
+// Required lists the all-maps tools aquaroutes cannot work without and, where it matters, their module.
+// geocode must be the Yandex geocoder: only it reports an exact house match.
 // task_status is not listed separately: it exists whenever route_optimize does.
-var Required = []string{"route_optimize", "route_links", "maps_link"}
+var Required = []Requirement{{"route_optimize", ""}, {"route_links", ""}, {"maps_link", ""}, {"geocode", "yandex_geocoder"}}
 
-// CheckTools returns nil if all required tools are available, otherwise what is missing and why.
-func CheckTools(s Status, required []string) error {
+// Requirement is a required tool; a non-empty Module is the module it must work through.
+type Requirement struct{ Tool, Module string }
+
+// CheckTools returns nil if all required tools are available through the required modules,
+// otherwise what is missing and why.
+func CheckTools(s Status, required []Requirement) error {
 	byName := make(map[string]ToolStatus, len(s.Tools))
 	for _, t := range s.Tools {
 		byName[t.Name] = t
 	}
 	var errs []error
-	for _, name := range required {
+	for _, r := range required {
+		name, module := r.Tool, r.Module
 		t, ok := byName[name]
 		switch {
 		case !ok:
 			errs = append(errs, fmt.Errorf("инструмента %s нет", name))
 		case !t.Available:
 			errs = append(errs, fmt.Errorf("инструмент %s недоступен: %s", name, t.Reason))
+		case module != "" && t.Module != module:
+			errs = append(errs, fmt.Errorf("инструмент %s работает через модуль %s, нужен %s", name, t.Module, module))
 		}
 	}
 	return errors.Join(errs...)

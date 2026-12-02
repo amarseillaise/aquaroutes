@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -225,8 +226,7 @@ func (s *Service) resolve(ctx context.Context, pts []invoice.Point, ids []statio
 	out := make([]store.Point, len(pts))
 	for i, p := range pts {
 		jp := store.Point{Seq: i + 1, Recipient: p.Recipient(), Address: p.Address, Phone: p.Phone, Comment: p.Comment, State: store.Pending}
-		id := ids[i]
-		if id == (station.ID{}) {
+		if id := ids[i]; id == (station.ID{}) {
 			jp.AddrKey = station.AddrKey(p.Address)
 			m, err := s.store.Manual(ctx, jp.AddrKey)
 			if err != nil {
@@ -237,39 +237,85 @@ func (s *Service) resolve(ctx context.Context, pts []invoice.Point, ids []statio
 			} else {
 				jp.Reason = "Точка без бренда, её нет в справочнике."
 			}
-			out[i] = jp
-			continue
-		}
-		jp.Brand, jp.Num, jp.Region = id.Brand, id.Num, s.regions.Detect(p.Address)
-		c, n, err := s.lookup(ctx, jp)
-		if err != nil {
-			return nil, err
-		}
-		src, hasSource := s.sources[id.Brand]
-		if n != 1 && hasSource {
-			if _, done := refreshed[id.Brand]; !done {
-				list, ferr := src(ctx)
-				if ferr == nil {
-					if err := s.store.ReplaceBrand(ctx, id.Brand, list); err != nil {
+		} else {
+			jp.Brand, jp.Num, jp.Region = id.Brand, id.Num, s.regions.Detect(p.Address)
+			c, n, err := s.lookup(ctx, jp)
+			if err != nil {
+				return nil, err
+			}
+			src, hasSource := s.sources[id.Brand]
+			if n != 1 && hasSource {
+				if _, done := refreshed[id.Brand]; !done {
+					list, ferr := src(ctx)
+					if ferr == nil {
+						if err := s.store.ReplaceBrand(ctx, id.Brand, list); err != nil {
+							return nil, err
+						}
+					}
+					refreshed[id.Brand] = ferr
+				}
+				if refreshed[id.Brand] == nil {
+					if c, n, err = s.lookup(ctx, jp); err != nil {
 						return nil, err
 					}
 				}
-				refreshed[id.Brand] = ferr
 			}
-			if refreshed[id.Brand] == nil {
-				if c, n, err = s.lookup(ctx, jp); err != nil {
-					return nil, err
-				}
+			if n == 1 {
+				jp.State, jp.Lat, jp.Lon = store.Resolved, c.Lat, c.Lon
+			} else {
+				jp.Reason = s.reason(jp, n, hasSource, refreshed[id.Brand])
 			}
 		}
-		if n == 1 {
-			jp.State, jp.Lat, jp.Lon = store.Resolved, c.Lat, c.Lon
-		} else {
-			jp.Reason = s.reason(jp, n, hasSource, refreshed[id.Brand])
+		if jp.State == store.Pending {
+			if err := s.geocode(ctx, &jp); err != nil {
+				return nil, err
+			}
 		}
 		out[i] = jp
 	}
 	return out, nil
+}
+
+// geocode looks a point up by its address (SPEC.md, 3.4). The answer is accepted only if the geocoder
+// matched exactly one house within MaxDepotDistance; it is saved like a driver answer. Otherwise the
+// reason is appended and the driver is asked; a geocoder failure is such a reason too, like a brand list failure.
+func (s *Service) geocode(ctx context.Context, p *store.Point) error {
+	places, err := s.maps.Geocode(ctx, p.Address)
+	if err != nil {
+		slog.Warn("геокодер не ответил", "address", p.Address, "err", err)
+		p.Reason += " Геокодер не ответил: " + err.Error() + "."
+		return nil
+	}
+	var exact []geo.Point
+	for _, pl := range places {
+		if pl.Exact {
+			exact = append(exact, pl.Point)
+		}
+	}
+	switch {
+	case len(exact) == 0:
+		p.Reason += " Геокодер не нашёл дом."
+	case len(exact) > 1:
+		p.Reason += fmt.Sprintf(" Геокодер нашёл домов: %d.", len(exact))
+	case geo.Distance(s.cfg.Depot, exact[0]) > MaxDepotDistance:
+		p.Reason += fmt.Sprintf(" Геокодер нашёл дом в %.0f км от депо.", geo.Distance(s.cfg.Depot, exact[0])/1000)
+	default:
+		if err := s.save(ctx, *p, exact[0], station.SrcGeocoder); err != nil {
+			return err
+		}
+		p.State, p.Lat, p.Lon, p.Reason = store.Resolved, exact[0].Lat, exact[0].Lon, ""
+	}
+	return nil
+}
+
+// save stores point coordinates from the driver or the geocoder (src) where the next lookup finds
+// them: a branded point as a station, an unbranded one as a manual point (SPEC.md, 3.5).
+func (s *Service) save(ctx context.Context, p store.Point, pt geo.Point, src string) error {
+	if p.Brand != "" {
+		return s.store.SaveStation(ctx, src, p.Brand, p.Region, p.Num, p.Address, pt)
+	}
+	return s.store.SaveManual(ctx, store.Manual{AddrKey: p.AddrKey, Addr: p.Address, Recipient: p.Recipient,
+		Lat: pt.Lat, Lon: pt.Lon, Src: src})
 }
 
 func (s *Service) lookup(ctx context.Context, p store.Point) (station.Candidate, int, error) {
@@ -361,13 +407,7 @@ func (s *Service) Answer(ctx context.Context, jobID int64, seq int, a Answer) (V
 		if d := geo.Distance(s.cfg.Depot, a.Point); d > MaxDepotDistance {
 			return View{}, &InputError{fmt.Sprintf("Точка в %.0f км от депо — дальше %.0f км. Проверьте координаты.", d/1000, MaxDepotDistance/1000)}
 		}
-		if cur.Brand != "" {
-			err = s.store.SaveDriverStation(ctx, cur.Brand, cur.Region, cur.Num, cur.Address, a.Point)
-		} else {
-			err = s.store.SaveManual(ctx, store.Manual{AddrKey: cur.AddrKey, Addr: cur.Address, Recipient: cur.Recipient,
-				Lat: a.Point.Lat, Lon: a.Point.Lon, Src: station.SrcDriver})
-		}
-		if err != nil {
+		if err := s.save(ctx, *cur, a.Point, station.SrcDriver); err != nil {
 			return View{}, err
 		}
 		cur.State, cur.Lat, cur.Lon = store.Resolved, a.Point.Lat, a.Point.Lon

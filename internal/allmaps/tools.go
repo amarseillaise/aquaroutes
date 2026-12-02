@@ -129,3 +129,28 @@ func (c *Client) SearchLink(ctx context.Context, text string) (string, error) {
 	}
 	return out.URL, nil
 }
+
+// Geocode calls POST /v1/geocode with the largest limit, so that every exact match is seen.
+// Exact is the Yandex geocoder precision "exact": the house is matched exactly.
+func (c *Client) Geocode(ctx context.Context, address string) ([]maps.Place, error) {
+	var out struct {
+		Results *[]struct {
+			Precision *string   `json:"precision"`
+			Point     geo.Point `json:"point"`
+		} `json:"results"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/geocode", map[string]any{"query": address, "limit": 10}, &out); err != nil {
+		return nil, err
+	}
+	if out.Results == nil {
+		return nil, fmt.Errorf("geocode: в ответе нет results")
+	}
+	places := make([]maps.Place, len(*out.Results))
+	for i, r := range *out.Results {
+		if r.Precision == nil {
+			return nil, fmt.Errorf("geocode: нет precision — нужен геокодер Яндекса")
+		}
+		places[i] = maps.Place{Point: r.Point, Exact: *r.Precision == "exact"}
+	}
+	return places, nil
+}

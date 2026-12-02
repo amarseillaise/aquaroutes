@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"aquaroutes/internal/geo"
@@ -40,8 +41,11 @@ func TestStations(t *testing.T) {
 		t.Fatalf("зона 50+77: %v %v", got, err)
 	}
 
-	// A fresh list replaces seed/web records; the driver's records stay.
-	if err := s.SaveDriverStation(ctx, "lk", 69, "69999", "адрес", geo.Point{Lat: 5, Lon: 5}); err != nil {
+	// A fresh list replaces seed/web records; the driver's and the geocoder's records stay.
+	if err := s.SaveStation(ctx, station.SrcDriver, "lk", 69, "69999", "адрес", geo.Point{Lat: 5, Lon: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveStation(ctx, station.SrcGeocoder, "lk", 69, "69998", "адрес", geo.Point{Lat: 9, Lon: 9}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceBrand(ctx, "lk", []station.Station{{Brand: "lk", Region: 69, Num: "69473", Lat: 6, Lon: 6}}); err != nil {
@@ -53,8 +57,11 @@ func TestStations(t *testing.T) {
 	if got, _ := s.Stations(ctx, "lk", "69999", []int{69}); len(got) != 1 || got[0].Src != "driver" {
 		t.Fatalf("водительская запись: %+v", got)
 	}
+	if got, _ := s.Stations(ctx, "lk", "69998", []int{69}); len(got) != 1 || got[0].Src != "geocoder" {
+		t.Fatalf("запись геокодера: %+v", got)
+	}
 	// Entering again replaces the driver's previous record.
-	if err := s.SaveDriverStation(ctx, "lk", 69, "69999", "адрес", geo.Point{Lat: 7, Lon: 7}); err != nil {
+	if err := s.SaveStation(ctx, station.SrcDriver, "lk", 69, "69999", "адрес", geo.Point{Lat: 7, Lon: 7}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Stations(ctx, "lk", "69999", []int{69}); len(got) != 1 || got[0].Lat != 7 {
@@ -125,5 +132,26 @@ func TestJobs(t *testing.T) {
 	}
 	if j, _, _ := s.Job(ctx, 999); j != nil {
 		t.Fatal("несуществующее задание")
+	}
+}
+
+// A database of another schema version is an explicit error; a current one opens again.
+func TestSchemaVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "test.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(ctx, path); err != nil {
+		t.Fatalf("повторное открытие: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `PRAGMA user_version = 0`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(ctx, path); err == nil || !strings.Contains(err.Error(), "схема версии 0, а нужна 1: удалите базу") {
+		t.Fatalf("старая схема: %v", err)
 	}
 }

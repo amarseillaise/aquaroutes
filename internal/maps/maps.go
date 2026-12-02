@@ -45,6 +45,12 @@ type Link struct {
 	From, To int
 }
 
+// Place is a geocoder result; Exact means the house was matched exactly.
+type Place struct {
+	geo.Point
+	Exact bool
+}
+
 // ErrTaskNotFound: all-maps does not know the task (expired or restarted), so send it again.
 var ErrTaskNotFound = errors.New("all-maps: задача не найдена")
 
@@ -53,4 +59,5 @@ type Maps interface {
 	Task(ctx context.Context, taskID string) (TaskState, error)
 	RouteLinks(ctx context.Context, points []geo.Point) ([]Link, error)
 	SearchLink(ctx context.Context, text string) (string, error)
+	Geocode(ctx context.Context, address string) ([]Place, error)
 }

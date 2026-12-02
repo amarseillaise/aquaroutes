@@ -6,11 +6,23 @@ Routes are built by the separate [all-maps](https://github.com/amarseillaise/all
 
 ## Running
 
-1. Clone all-maps next to this repository and fill in its `.env` (see the all-maps README).
+1. Clone all-maps next to this repository and fill in its `.env` (see the all-maps README). aquaroutes needs the Yandex geocoder there: `MAPS_MCP_GEOCODER=yandex_geocoder` and `YANDEX_GEOCODER_API_KEY`.
 2. `cp .env.example .env` and fill in `ALL_MAPS_DIR`, `ALLMAPS_TOKEN` (the same as `MAPS_MCP_HTTP_TOKEN` of all-maps), `TELEGRAM_TOKEN` and `TELEGRAM_ALLOWED_IDS`.
 3. `docker compose up -d --build`
 
 On first start an empty database is loaded with the seed data: 8604 fuel stations and the known unbranded points.
+
+## Database
+
+SQLite in the `aquaroutes_aquaroutes-data` volume, `/data/aquaroutes.db` in the container: stations, points entered by the driver or found by the geocoder, and jobs, which are also the route cache. There are no migrations: if the schema version changed, aquaroutes refuses to start, and the database is deleted. The next start loads the seed data into the new empty database.
+
+```sh
+docker compose rm -sf aquaroutes
+docker volume rm aquaroutes_aquaroutes-data
+docker compose up -d
+```
+
+Do not use `docker compose down -v`: it also deletes the all-maps volume with the daily Yandex quota counters.
 
 ## Tests
 

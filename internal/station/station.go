@@ -179,9 +179,10 @@ func AddrKey(addr string) string {
 
 // Sources of a station record.
 const (
-	SrcSeed   = "seed"
-	SrcWeb    = "web"
-	SrcDriver = "driver"
+	SrcSeed     = "seed"
+	SrcWeb      = "web"
+	SrcDriver   = "driver"
+	SrcGeocoder = "geocoder"
 )
 
 // Candidate is a station from the database with the source of its record.
@@ -191,17 +192,21 @@ type Candidate struct {
 }
 
 // Match picks a station among the candidates from the zone of the invoice region (SPEC.md, 3.3).
-// Coordinates entered by the driver win over brand lists. Several candidates are narrowed down
-// by the exact region. Found only if exactly one remains; otherwise the count is returned.
+// Coordinates entered by the driver win over the geocoder ones, and both win over brand lists:
+// such records exist only because the lists had no single match. Several candidates are narrowed
+// down by the exact region. Found only if exactly one remains; otherwise the count is returned.
 func Match(cands []Candidate, region int) (Candidate, int) {
-	var driver []Candidate
-	for _, c := range cands {
-		if c.Src == SrcDriver {
-			driver = append(driver, c)
+	for _, src := range []string{SrcDriver, SrcGeocoder} {
+		var own []Candidate
+		for _, c := range cands {
+			if c.Src == src {
+				own = append(own, c)
+			}
 		}
-	}
-	if len(driver) > 0 {
-		cands = driver
+		if len(own) > 0 {
+			cands = own
+			break
+		}
 	}
 	if len(cands) > 1 {
 		var exact []Candidate

@@ -120,3 +120,26 @@ func TestLinks(t *testing.T) {
 		t.Fatalf("поиск %q %v", u, err)
 	}
 }
+
+func TestGeocode(t *testing.T) {
+	ctx := context.Background()
+	c := fake(t, map[string]route{
+		"/v1/geocode": {`{"query":"Бронницы, Льва Толстого ул, 16","limit":10}`, 200,
+			`{"results":[{"name":"улица Льва Толстого, 16","kind":"house","precision":"exact","point":{"lat":55.414761,"lon":38.264072}},
+			             {"name":"Земляничная улица","kind":"street","precision":"street","point":{"lat":61.31467,"lon":73.287157}}],
+			  "source":"yandex_geocoder","attribution":"© Яндекс"}`},
+	})
+	got, err := c.Geocode(ctx, "Бронницы, Льва Толстого ул, 16")
+	want := []maps.Place{{Point: geo.Point{Lat: 55.414761, Lon: 38.264072}, Exact: true}, {Point: geo.Point{Lat: 61.31467, Lon: 73.287157}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v %v", got, err)
+	}
+
+	// Nominatim has no precision: the exact-house rule cannot work, so it is an error.
+	c = fake(t, map[string]route{
+		"/v1/geocode": {`{"query":"x","limit":10}`, 200, `{"results":[{"precision":null,"point":{"lat":1,"lon":2}}]}`},
+	})
+	if _, err := c.Geocode(ctx, "x"); err == nil {
+		t.Fatal("ответ без precision принят")
+	}
+}

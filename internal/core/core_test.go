@@ -29,6 +29,9 @@ type fakeMaps struct {
 	failOnce  *maps.Failure // the first calculation fails
 	down      error         // polling always fails
 	searchErr error
+	places    map[string][]maps.Place // geocoder answers by address
+	geoErr    error
+	geocodes  int
 }
 
 func (f *fakeMaps) StartOptimize(_ context.Context, d geo.Point, stops []maps.Stop, truckT float64) (string, error) {
@@ -85,6 +88,13 @@ func (f *fakeMaps) SearchLink(_ context.Context, text string) (string, error) {
 		return "", f.searchErr
 	}
 	return "https://yandex.ru/maps/?text=" + text, nil
+}
+
+func (f *fakeMaps) Geocode(_ context.Context, address string) ([]maps.Place, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.geocodes++
+	return f.places[address], f.geoErr
 }
 
 type env struct {
@@ -271,7 +281,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("ответ не на тот вопрос принят: %v", err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 1, Answer{Point: geo.Point{Lat: 56.2037, Lon: 36.8238}})
-	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Reason != "Точка без бренда, её нет в справочнике." {
+	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Reason != "Точка без бренда, её нет в справочнике. Геокодер не нашёл дом." {
 		t.Fatalf("второй вопрос: %+v %v", v.Question, err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 3, Answer{Skip: true})
@@ -428,5 +438,56 @@ func TestCreateRejectsNonInvoice(t *testing.T) {
 	v, err := e.svc.Create(context.Background(), "tg:1", []byte("not a pdf"))
 	if err != nil || v.Status != store.Failed || v.JobID != 0 || !strings.HasPrefix(v.Error, "Это не похоже на «Накладную на перевозку» 1С") {
 		t.Fatalf("%+v %v", v, err)
+	}
+}
+
+// A point missing from the database is taken from the geocoder only if it matched a single house
+// near the depot; the point is saved, so the next invoice does not geocode it again.
+// Otherwise the driver is asked, and the reason says why.
+func TestGeocoder(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	house := geo.Point{Lat: 55.414761, Lon: 38.264072}
+	stop := [2]string{"Стопэкспресс=ООО(АЗС №231)", "Московская обл, Бронницы г, Льва Толстого ул, дом № 16, АЗС"}
+	e.maps.places = map[string][]maps.Place{
+		stop[1]:   {{Point: house, Exact: true}, {Point: geo.Point{Lat: 61.31, Lon: 73.28}}},
+		gpnNew[1]: {{Point: geo.Point{Lat: 54.9, Lon: 37.5}, Exact: true}},
+	}
+	v, err := e.svc.create(ctx, "tg:1", doc("300", stop, gpnNew))
+	if err != nil || v.Status != store.Running {
+		t.Fatalf("точки не взяты из геокодера: %+v %v", v, err)
+	}
+	e.next(t)
+	if stops := e.maps.stops[0]; stops[0].Point != house || stops[1].Lat != 54.9 {
+		t.Fatalf("точки в all-maps %+v", stops)
+	}
+	if m, _ := e.st.Manual(ctx, station.AddrKey(stop[1])); m == nil || m.Src != station.SrcGeocoder {
+		t.Fatalf("ручная точка от геокодера: %+v", m)
+	}
+	if c, _ := e.st.Stations(ctx, station.GPN, "999", []int{50, 77}); len(c) != 1 || c[0].Src != station.SrcGeocoder {
+		t.Fatalf("станция от геокодера: %+v", c)
+	}
+	if v, err = e.svc.create(ctx, "tg:1", doc("301", gpnNew, stop)); err != nil || v.Status != store.Running || e.maps.geocodes != 2 {
+		t.Fatalf("сохранённые точки геокодированы снова: %+v %v, запросов %d", v, err, e.maps.geocodes)
+	}
+	e.next(t)
+
+	for i, tc := range []struct {
+		places []maps.Place
+		err    error
+		reason string
+	}{
+		{nil, nil, "Геокодер не нашёл дом."},
+		{[]maps.Place{{Point: geo.Point{Lat: 55.5, Lon: 37.5}}}, nil, "Геокодер не нашёл дом."},
+		{[]maps.Place{{Point: house, Exact: true}, {Point: geo.Point{Lat: 55.3, Lon: 38.6}, Exact: true}}, nil, "Геокодер нашёл домов: 2."},
+		{[]maps.Place{{Point: geo.Point{Lat: 43.1, Lon: 131.9}, Exact: true}}, nil, "Геокодер нашёл дом в 6427 км от депо."},
+		{nil, errors.New("quota_exhausted"), "Геокодер не ответил: quota_exhausted."},
+	} {
+		addr := fmt.Sprintf("Москва г, Тверская ул, дом № %d", i+1)
+		e.maps.places, e.maps.geoErr = map[string][]maps.Place{addr: tc.places}, tc.err
+		v, err := e.svc.create(ctx, "tg:1", doc(fmt.Sprint(400+i), [2]string{"Север Снаб=ООО", addr}))
+		if err != nil || v.Question == nil || v.Question.Reason != "Точка без бренда, её нет в справочнике. "+tc.reason {
+			t.Errorf("%s: %+v %v", tc.reason, v.Question, err)
+		}
 	}
 }

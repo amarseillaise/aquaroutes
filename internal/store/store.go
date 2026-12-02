@@ -15,26 +15,30 @@ import (
 	"aquaroutes/internal/station"
 )
 
+// schemaVersion is kept in PRAGMA user_version. There are no migrations: a database of another
+// version is an explicit error, and the database is deleted (README, section Database).
+const schemaVersion = 1
+
 const schema = `
-CREATE TABLE IF NOT EXISTS stations (
+CREATE TABLE stations (
 	brand TEXT NOT NULL, region INTEGER NOT NULL, num TEXT NOT NULL,
 	lat REAL NOT NULL, lon REAL NOT NULL, addr TEXT NOT NULL, ext_id TEXT NOT NULL,
-	src TEXT NOT NULL CHECK (src IN ('seed', 'web', 'driver')), updated_at TEXT NOT NULL
+	src TEXT NOT NULL CHECK (src IN ('seed', 'web', 'driver', 'geocoder')), updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS stations_key ON stations (brand, num, region);
-CREATE TABLE IF NOT EXISTS manual_points (
+CREATE INDEX stations_key ON stations (brand, num, region);
+CREATE TABLE manual_points (
 	addr_key TEXT PRIMARY KEY, addr TEXT NOT NULL, recipient TEXT NOT NULL,
 	lat REAL NOT NULL, lon REAL NOT NULL,
-	src TEXT NOT NULL CHECK (src IN ('seed', 'driver')), created_at TEXT NOT NULL
+	src TEXT NOT NULL CHECK (src IN ('seed', 'driver', 'geocoder')), created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS jobs (
+CREATE TABLE jobs (
 	id INTEGER PRIMARY KEY, owner TEXT NOT NULL, status TEXT NOT NULL, fingerprint TEXT NOT NULL,
 	doc TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs (fingerprint, status);
-CREATE INDEX IF NOT EXISTS jobs_owner ON jobs (owner, status);
-CREATE TABLE IF NOT EXISTS job_points (
+CREATE INDEX jobs_fingerprint ON jobs (fingerprint, status);
+CREATE INDEX jobs_owner ON jobs (owner, status);
+CREATE TABLE job_points (
 	job_id INTEGER NOT NULL REFERENCES jobs (id), seq INTEGER NOT NULL,
 	recipient TEXT NOT NULL, address TEXT NOT NULL, phone TEXT NOT NULL, comment TEXT NOT NULL,
 	brand TEXT NOT NULL, region INTEGER NOT NULL, num TEXT NOT NULL, addr_key TEXT NOT NULL,
@@ -67,11 +71,30 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: a single writer, no lock contention
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if err := initSchema(ctx, db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("схема базы %s: %w", path, err)
+		return nil, fmt.Errorf("база %s: %w", path, err)
 	}
 	return &Store{db}, nil
+}
+
+// initSchema creates the schema in an empty database and checks the version of an existing one.
+func initSchema(ctx context.Context, db *sql.DB) error {
+	var version, tables int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables); err != nil {
+		return err
+	}
+	switch {
+	case tables == 0:
+		_, err := db.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion))
+		return err
+	case version != schemaVersion:
+		return fmt.Errorf("схема версии %d, а нужна %d: удалите базу (README, раздел Database)", version, schemaVersion)
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -160,7 +183,7 @@ func (s *Store) Stations(ctx context.Context, brand, num string, regions []int) 
 	return out, rows.Err()
 }
 
-// ReplaceBrand replaces the brand list with a fresh one; records entered by the driver stay.
+// ReplaceBrand replaces the brand list with a fresh one; records of the driver and the geocoder stay.
 func (s *Store) ReplaceBrand(ctx context.Context, brand string, list []station.Station) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND src IN ('seed', 'web')`, brand); err != nil {
@@ -170,13 +193,14 @@ func (s *Store) ReplaceBrand(ctx context.Context, brand string, list []station.S
 	})
 }
 
-// SaveDriverStation saves station coordinates entered by the driver (replacing the driver's previous ones).
-func (s *Store) SaveDriverStation(ctx context.Context, brand string, region int, num, addr string, p geo.Point) error {
+// SaveStation saves station coordinates from the driver or the geocoder (src), replacing
+// the previous ones from the same source.
+func (s *Store) SaveStation(ctx context.Context, src, brand string, region int, num, addr string, p geo.Point) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND region = ? AND num = ? AND src = 'driver'`, brand, region, num); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stations WHERE brand = ? AND region = ? AND num = ? AND src = ?`, brand, region, num, src); err != nil {
 			return err
 		}
-		return insertStations(ctx, tx, []station.Station{{Brand: brand, Region: region, Num: num, Lat: p.Lat, Lon: p.Lon, Addr: addr}}, station.SrcDriver)
+		return insertStations(ctx, tx, []station.Station{{Brand: brand, Region: region, Num: num, Lat: p.Lat, Lon: p.Lon, Addr: addr}}, src)
 	})
 }
 
