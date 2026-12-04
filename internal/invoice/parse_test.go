@@ -31,15 +31,19 @@ func tableRow(y float64, texts ...string) []Cell {
 }
 
 type fixture struct {
-	n3, recipient3, totalPlaces string
-	noTotal, noDriver           bool
+	n3, recipient3, totalPlaces, date string // date: of the invoice, 04.11.2026 if empty
+	noTotal, noDriver                 bool
 }
 
 // pages is an invoice on two pages: header, table header, 2 rows; the second page has row 3 and the totals.
 func (f fixture) pages() [][]Cell {
 	gpn, addr := "Газпромнефть-центр=372(ДО\nСТ. ПОН.,ПЯТНИЦА)", "Московская обл, Трасса М-11, \n75 км ( справа), АЗС ()"
+	date := "04.11.2026"
+	if f.date != "" {
+		date = f.date
+	}
 	p1 := []Cell{
-		cell(28.32, 551.88, 515.40, 567, "Накладная на перевозку № 100 от 04.11.2026 г."),
+		cell(28.32, 551.88, 515.40, 567, "Накладная на перевозку № 100 от "+date+" г."),
 		cell(569.16, 551.88, 815.64, 567, "ПРОБЕГ"),
 	}
 	if !f.noDriver {
@@ -101,6 +105,7 @@ func TestParseCellsErrors(t *testing.T) {
 		{"ИТОГО не сходится", fixture{n3: "3", totalPlaces: "1 025,00"}, "накладная 100: по строкам мест 1024"},
 		{"нет ИТОГО", fixture{n3: "3", noTotal: true}, "накладная 100 не закрыта строкой ИТОГО"},
 		{"нет водителя", fixture{n3: "3", totalPlaces: "1 024,00", noDriver: true}, "не найден водитель"},
+		{"нет такой даты", fixture{n3: "3", totalPlaces: "1 024,00", date: "31.02.2026"}, "стр. 1: накладная 100: нет такой даты «31.02.2026»"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -17,10 +17,10 @@ func sample(n int) Route {
 		ReturnM:  95448, ReturnS: 4564,
 		DistanceM: 685312, DurationS: 39789,
 		Attribution: "© участники OpenStreetMap",
-		Skipped:     []Stop{{Recipient: "Север Снаб=ООО( №33)ПРЕДОПЛАТА)", Address: "142850, Московская обл, Ступинский р-н, Малино п"}},
+		Skipped:     []Stop{{Name: "Север Снаб=ООО( №33)ПРЕДОПЛАТА)", Recipient: "Север Снаб=ООО( №33)ПРЕДОПЛАТА)", Address: "142850, Московская обл, Ступинский р-н, Малино п"}},
 	}
 	for i := 1; i <= n; i++ {
-		r.Stops = append(r.Stops, Stop{N: i, Recipient: fmt.Sprintf("Лукойл 6947%d пн, чт Кл", i),
+		r.Stops = append(r.Stops, Stop{N: i, Name: fmt.Sprintf("Лукойл №6947%d", i), Recipient: fmt.Sprintf("Лукойл 6947%d пн, чт Кл", i),
 			Address:   "170518, Тверская обл, Калининский р-н, Никулинское с/п, Кривцово д, а/д М-10 Москва-С.-Петербург 171 км справа (окружная дорога вокруг Твери) ()",
 			Phone:     "Екатерина 89301735615 менеджер АЗС, график приёмки товара с 08:00 до 18:00",
 			DistanceM: 2000 * i, DurationS: 300 * i})
@@ -67,13 +67,17 @@ func TestPDF(t *testing.T) {
 func TestTexts(t *testing.T) {
 	r := sample(3)
 	loading := Loading(r)
-	wantLoading := "Погрузка — Накладные № 179990, 180009 от 04.11.2026. Первой грузится последняя точка маршрута:\n\n" +
-		"1. Лукойл 69473 пн, чт Кл — " + r.Stops[2].Address + "\n\n" +
-		"2. Лукойл 69472 пн, чт Кл — " + r.Stops[1].Address + "\n\n" +
-		"3. Лукойл 69471 пн, чт Кл — " + r.Stops[0].Address + "\n\n" +
-		"Вне маршрута:\n\n• Север Снаб=ООО( №33)ПРЕДОПЛАТА) — 142850, Московская обл, Ступинский р-н, Малино п"
+	wantLoading := "На среду 04.11.2026. Накладные №179990, №180009\n\n" +
+		"• Лукойл №69471\n• Лукойл №69472\n• Лукойл №69473\n\n" +
+		"Грузить с последнего\n\n" +
+		"Вне маршрута, грузить в самую последнюю очередь:\n\n• Север Снаб=ООО( №33)ПРЕДОПЛАТА)"
 	if loading != wantLoading {
 		t.Errorf("погрузка:\n%s\nожидалось:\n%s", loading, wantLoading)
+	}
+	// Invoices of different days: each day with its weekday.
+	r2 := Route{Invoices: []Invoice{{"1", "09.11.2026"}, {"2", "10.11.2026"}}, Stops: r.Stops[:1]}
+	if got := Loading(r2); got != "На понедельник 09.11.2026, вторник 10.11.2026. Накладные №1, №2\n\n• Лукойл №69471\n\nГрузить с последнего" {
+		t.Errorf("разные дни:\n%s", got)
 	}
 	links := Links(r)
 	for _, want := range []string{"2 части", "1) депо → точка 19", "2) точка 19 → депо", r.Links[1].URL, "Совет: в Яндекс.Картах можно включить грузовой режим."} {

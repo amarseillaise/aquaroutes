@@ -5,7 +5,9 @@ package report
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
+	"time"
 )
 
 type Invoice struct{ No, Date string }
@@ -13,6 +15,7 @@ type Invoice struct{ No, Date string }
 // Stop is a route point; distance and time are from the previous point (from the depot for the first one).
 type Stop struct {
 	N                                  int
+	Name                               string // for the warehouse: station label or the recipient
 	Recipient, Address, Phone, Comment string
 	DistanceM, DurationS               int
 }
@@ -102,22 +105,50 @@ func (r Route) label(i int) string {
 // LinkLabel renders "депо → точка 19".
 func (r Route) LinkLabel(l Link) string { return r.label(l.From) + " → " + r.label(l.To) }
 
-// Loading is the loading order message: the reverse of the delivery order, the last point is loaded first.
-// Points are numbered in loading order and separated by blank lines.
+// Loading is the loading message for the warehouse in its own format (SPEC.md, section 5): points in
+// route order, loaded from the last one, so the first point ends up at the doors. Off-route points
+// are loaded last of all.
 func Loading(r Route) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Погрузка — %s. Первой грузится последняя точка маршрута:\n", r.Title())
-	for i := range r.Stops {
-		s := r.Stops[len(r.Stops)-1-i]
-		fmt.Fprintf(&b, "\n%d. %s — %s\n", i+1, s.Recipient, s.Address)
+	fmt.Fprintf(&b, "На %s. %s\n\n", r.days(), r.numbers())
+	for _, s := range r.Stops {
+		fmt.Fprintf(&b, "• %s\n", s.Name)
 	}
+	b.WriteString("\nГрузить с последнего")
 	if len(r.Skipped) > 0 {
-		b.WriteString("\nВне маршрута:\n")
+		b.WriteString("\n\nВне маршрута, грузить в самую последнюю очередь:\n\n")
 		for _, s := range r.Skipped {
-			fmt.Fprintf(&b, "\n• %s — %s\n", s.Recipient, s.Address)
+			fmt.Fprintf(&b, "• %s\n", s.Name)
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+var weekdays = [...]string{"воскресенье", "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу"}
+
+// days renders the invoice dates with their weekdays: "понедельник 09.11.2026".
+// The dates are valid: the invoice parser rejects others.
+func (r Route) days() string {
+	var out []string
+	for _, inv := range r.Invoices {
+		t, _ := time.Parse("02.01.2006", inv.Date)
+		if d := weekdays[t.Weekday()] + " " + inv.Date; !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// numbers renders "Накладная №180275" or "Накладные №179990, №180009".
+func (r Route) numbers() string {
+	nos := make([]string, len(r.Invoices))
+	for i, inv := range r.Invoices {
+		nos[i] = "№" + inv.No
+	}
+	if len(nos) == 1 {
+		return "Накладная " + nos[0]
+	}
+	return "Накладные " + strings.Join(nos, ", ")
 }
 
 // Links lists the Yandex Maps route links and a short tip about the truck mode.

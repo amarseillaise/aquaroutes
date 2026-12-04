@@ -28,6 +28,16 @@ const (
 
 var BrandName = map[string]string{GPN: "Газпромнефть", LK: "Лукойл", RN: "Роснефть", TN: "Татнефть"}
 
+// Label is the short station name for the warehouse, "Лукойл №69474". A Rosneft code keeps only its
+// digits with the leading zeros, as the warehouse writes it: "TN025" → "Роснефть №025".
+func Label(id ID) string {
+	num := id.Num
+	if id.Brand == RN {
+		num = reNotDigit.ReplaceAllString(num, "")
+	}
+	return BrandName[id.Brand] + " №" + num
+}
+
 // ID is the brand and station number from the "Получатель" (recipient) column.
 type ID struct{ Brand, Num string }
 
@@ -68,6 +78,7 @@ var (
 	reNumNoise = regexp.MustCompile(`АЗС|АЗК|№`)
 	reAnySpace = regexp.MustCompile(`[\s\v\p{Z}\x{FEFF}]+`)
 	reDigits   = regexp.MustCompile(`^\d+$`)
+	reNotDigit = regexp.MustCompile(`\D`)
 	cyrToLat   = strings.NewReplacer("А", "A", "В", "B", "С", "C", "Е", "E", "Н", "H", "К", "K", "М", "M", "О", "O", "Р", "P", "Т", "T", "Х", "X")
 )
 

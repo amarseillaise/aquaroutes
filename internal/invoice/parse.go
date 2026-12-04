@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ledongthuc/pdf"
 )
@@ -94,6 +95,9 @@ func parseCells(pages [][]Cell) (*Document, error) {
 					return fail("накладная %s не закрыта строкой ИТОГО", cur.No)
 				}
 				m := reTitle.FindStringSubmatch(first)
+				if _, err := time.Parse("02.01.2006", m[2]); err != nil {
+					return fail("накладная %s: нет такой даты «%s»", m[1], m[2])
+				}
 				doc.Invoices = append(doc.Invoices, Invoice{No: m[1], Date: m[2]})
 				cur, open = &doc.Invoices[len(doc.Invoices)-1], true
 

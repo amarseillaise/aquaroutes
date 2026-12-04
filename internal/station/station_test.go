@@ -163,3 +163,18 @@ func TestNormNumberAndAddrKey(t *testing.T) {
 		t.Errorf("AddrKey = %q", got)
 	}
 }
+
+func TestLabel(t *testing.T) {
+	for id, want := range map[ID]string{
+		{GPN, "372"}:  "Газпромнефть №372",
+		{LK, "69474"}: "Лукойл №69474",
+		{TN, "172"}:   "Татнефть №172",
+		{RN, "TN025"}: "Роснефть №025",
+		{RN, "TC252"}: "Роснефть №252",
+		{RN, "4"}:     "Роснефть №4",
+	} {
+		if got := Label(id); got != want {
+			t.Errorf("%v → %s, ожидалось %s", id, got, want)
+		}
+	}
+}

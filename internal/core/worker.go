@@ -12,6 +12,7 @@ import (
 	"aquaroutes/internal/geo"
 	"aquaroutes/internal/maps"
 	"aquaroutes/internal/report"
+	"aquaroutes/internal/station"
 	"aquaroutes/internal/store"
 )
 
@@ -170,7 +171,7 @@ func (s *Service) finish(ctx context.Context, j *store.Job, rt *maps.Route, pts 
 		}
 		seen[id] = true
 		leg := rt.Legs[i]
-		r.Stops = append(r.Stops, report.Stop{N: i + 1, Recipient: p.Recipient, Address: p.Address, Phone: p.Phone,
+		r.Stops = append(r.Stops, report.Stop{N: i + 1, Name: stopName(p), Recipient: p.Recipient, Address: p.Address, Phone: p.Phone,
 			Comment: p.Comment, DistanceM: leg.DistanceM, DurationS: leg.DurationS})
 		line = append(line, geo.Point{Lat: p.Lat, Lon: p.Lon})
 	}
@@ -179,7 +180,7 @@ func (s *Service) finish(ctx context.Context, j *store.Job, rt *maps.Route, pts 
 	line = append(line, s.cfg.Depot)
 	for _, p := range pts {
 		if p.State == store.Skipped {
-			r.Skipped = append(r.Skipped, report.Stop{Recipient: p.Recipient, Address: p.Address, Phone: p.Phone, Comment: p.Comment})
+			r.Skipped = append(r.Skipped, report.Stop{Name: stopName(p), Recipient: p.Recipient, Address: p.Address, Phone: p.Phone, Comment: p.Comment})
 		}
 	}
 	links, err := s.maps.RouteLinks(ctx, line)
@@ -199,4 +200,13 @@ func (s *Service) finish(ctx context.Context, j *store.Job, rt *maps.Route, pts 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.store.Finish(ctx, j.ID, string(rb))
+}
+
+// stopName is the point name for the warehouse: the station label if the brand is known,
+// otherwise the recipient from the invoice.
+func stopName(p store.Point) string {
+	if p.Brand == "" {
+		return p.Recipient
+	}
+	return station.Label(station.ID{Brand: p.Brand, Num: p.Num})
 }
