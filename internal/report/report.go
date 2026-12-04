@@ -106,22 +106,19 @@ func (r Route) label(i int) string {
 func (r Route) LinkLabel(l Link) string { return r.label(l.From) + " → " + r.label(l.To) }
 
 // Loading is the loading message for the warehouse in its own format (SPEC.md, section 5): points
-// numbered in loading order, the reverse of the route, so the first point ends up at the doors.
-// Off-route points are loaded last of all and continue the numbering.
+// numbered in reverse route order, closed by the warehouse's "Грузить с последнего".
+// Off-route points are loaded last of all and listed in their own block.
 func Loading(r Route) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "На %s. %s\n\n", r.days(), r.numbers())
-	n := 0
-	for _, s := range slices.Backward(r.Stops) {
-		n++
-		fmt.Fprintf(&b, "%d. %s\n", n, s.Name)
+	for i, s := range slices.Backward(r.Stops) {
+		fmt.Fprintf(&b, "%d. %s\n", len(r.Stops)-i, s.Name)
 	}
-	b.WriteString("\nГрузить с первого")
+	b.WriteString("\nГрузить с последнего")
 	if len(r.Skipped) > 0 {
 		b.WriteString("\n\nВне маршрута, грузить в самую последнюю очередь:\n\n")
 		for _, s := range r.Skipped {
-			n++
-			fmt.Fprintf(&b, "%d. %s\n", n, s.Name)
+			fmt.Fprintf(&b, "• %s\n", s.Name)
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
