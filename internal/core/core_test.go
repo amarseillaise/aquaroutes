@@ -202,8 +202,8 @@ func TestCreateRouteAndCache(t *testing.T) {
 	}
 	out := done.Output
 	// The fake route is reversed: Rosneft No. 4 is first, Lukoil is last.
-	// The list for the warehouse follows the route; an unbranded point is named by its recipient.
-	if want := "На среду 04.11.2026. Накладная №100\n\n• Роснефть №4\n• Север Снаб=ООО\n• Газпромнефть №253\n• Лукойл №69473\n\nГрузить с последнего"; out.Loading != want {
+	// The list for the warehouse is in loading order, the reverse of the route; an unbranded point is named by its recipient.
+	if want := "На среду 04.11.2026. Накладная №100\n\n1. Лукойл №69473\n2. Газпромнефть №253\n3. Север Снаб=ООО\n4. Роснефть №4\n\nГрузить с первого"; out.Loading != want {
 		t.Errorf("погрузка:\n%s", out.Loading)
 	}
 	if !strings.Contains(out.Links, "https://yandex.ru/maps/?rtext=all") || out.FileName != "Маршрут 04.11.2026.pdf" || len(out.PDF) < 1000 {
@@ -239,7 +239,7 @@ func TestPointRecipients(t *testing.T) {
 	if stops := e.maps.stops[0]; len(stops) != 2 || stops[0].Lat != 56.93 {
 		t.Fatalf("точки в all-maps %+v", stops)
 	}
-	if !strings.Contains(done.Output.Loading, "• Лукойл №69473\n") {
+	if !strings.Contains(done.Output.Loading, ". Лукойл №69473\n") {
 		t.Errorf("погрузка:\n%s", done.Output.Loading)
 	}
 
@@ -290,7 +290,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("после пропуска: %+v %v", v, err)
 	}
 	done := e.next(t)
-	if done.Status != store.Done || !strings.Contains(done.Output.Loading, "Вне маршрута, грузить в самую последнюю очередь:\n\n• СПАРТИВЕНТО=ООО №12485( Франшиза ГПН)") || len(e.maps.stops[0]) != 2 {
+	if done.Status != store.Done || !strings.Contains(done.Output.Loading, "Вне маршрута, грузить в самую последнюю очередь:\n\n3. СПАРТИВЕНТО=ООО №12485( Франшиза ГПН)") || len(e.maps.stops[0]) != 2 {
 		t.Fatalf("итог %+v", done)
 	}
 
