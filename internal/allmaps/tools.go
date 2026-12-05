@@ -116,7 +116,7 @@ func (c *Client) RouteLinks(ctx context.Context, points []geo.Point) ([]maps.Lin
 	return links, nil
 }
 
-// SearchLink calls POST /v1/maps_link with action "search": a link that searches for an address.
+// SearchLink calls POST /v1/maps_link with action "search": a link that searches Yandex Maps for the text.
 func (c *Client) SearchLink(ctx context.Context, text string) (string, error) {
 	var out struct {
 		URL string `json:"url"`
@@ -153,4 +153,44 @@ func (c *Client) Geocode(ctx context.Context, address string) ([]maps.Place, err
 		places[i] = maps.Place{Point: r.Point, Exact: *r.Precision == "exact"}
 	}
 	return places, nil
+}
+
+// Orgs calls POST /v1/suggest for organizations (types biz) with their uri.
+func (c *Client) Orgs(ctx context.Context, text string) ([]maps.Org, error) {
+	var out struct {
+		Results *[]struct {
+			Tags []string `json:"tags"`
+			URI  *string  `json:"uri"`
+		} `json:"results"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/suggest", map[string]any{"text": text, "types": []string{"biz"}, "limit": 10}, &out); err != nil {
+		return nil, err
+	}
+	if out.Results == nil {
+		return nil, fmt.Errorf("suggest: в ответе нет results")
+	}
+	orgs := make([]maps.Org, len(*out.Results))
+	for i, r := range *out.Results {
+		if r.URI == nil {
+			return nil, fmt.Errorf("suggest: у подсказки нет uri — нужна версия all-maps с uri в подсказках")
+		}
+		orgs[i] = maps.Org{Tags: r.Tags, URI: *r.URI}
+	}
+	return orgs, nil
+}
+
+// Locate calls POST /v1/geocode with the uri of a suggestion: Yandex returns exactly that object.
+func (c *Client) Locate(ctx context.Context, uri string) (geo.Point, error) {
+	var out struct {
+		Results []struct {
+			Point geo.Point `json:"point"`
+		} `json:"results"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/geocode", map[string]any{"uri": uri}, &out); err != nil {
+		return geo.Point{}, err
+	}
+	if len(out.Results) != 1 {
+		return geo.Point{}, fmt.Errorf("geocode: по uri %s объектов %d, ожидался один", uri, len(out.Results))
+	}
+	return out.Results[0].Point, nil
 }

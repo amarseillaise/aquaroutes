@@ -6,7 +6,7 @@ Routes are built by the separate [all-maps](https://github.com/amarseillaise/all
 
 ## Running
 
-1. Clone all-maps next to this repository and fill in its `.env` (see the all-maps README). aquaroutes needs the Yandex geocoder there: `MAPS_MCP_GEOCODER=yandex_geocoder` and `YANDEX_GEOCODER_API_KEY`.
+1. Clone all-maps next to this repository and fill in its `.env` (see the all-maps README). aquaroutes needs the Yandex geocoder and Geosuggest there: `MAPS_MCP_GEOCODER=yandex_geocoder`, `YANDEX_GEOCODER_API_KEY` and `YANDEX_SUGGEST_API_KEY`.
 2. `cp .env.example .env` and fill in `ALL_MAPS_DIR`, `ALLMAPS_TOKEN` (the same as `MAPS_MCP_HTTP_TOKEN` of all-maps), `TELEGRAM_TOKEN` and `TELEGRAM_ALLOWED_IDS`.
 3. `docker compose up -d --build`
 

@@ -32,6 +32,10 @@ type fakeMaps struct {
 	places    map[string][]maps.Place // geocoder answers by address
 	geoErr    error
 	geocodes  int
+	orgs      map[string][]maps.Org // suggested organizations by search text
+	orgErr    error
+	located   map[string]geo.Point // organization points by uri
+	searches  int
 }
 
 func (f *fakeMaps) StartOptimize(_ context.Context, d geo.Point, stops []maps.Stop, truckT float64) (string, error) {
@@ -95,6 +99,23 @@ func (f *fakeMaps) Geocode(_ context.Context, address string) ([]maps.Place, err
 	defer f.mu.Unlock()
 	f.geocodes++
 	return f.places[address], f.geoErr
+}
+
+func (f *fakeMaps) Orgs(_ context.Context, text string) ([]maps.Org, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.searches++
+	return f.orgs[text], f.orgErr
+}
+
+func (f *fakeMaps) Locate(_ context.Context, uri string) (geo.Point, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.located[uri]
+	if !ok {
+		return geo.Point{}, fmt.Errorf("неизвестный uri %s", uri)
+	}
+	return p, nil
 }
 
 type env struct {
@@ -267,7 +288,7 @@ func TestQuestions(t *testing.T) {
 	if v.Status != store.NeedsInput || q == nil || q.Seq != 1 {
 		t.Fatalf("первый вопрос: %+v %+v", v, q)
 	}
-	if !strings.Contains(q.Reason, "АЗС Газпромнефть №999 нет в базе (список Газпромнефть не обновляется).") || !strings.HasPrefix(q.SearchURL, "https://yandex.ru/maps/?text=") {
+	if !strings.Contains(q.Reason, "АЗС Газпромнефть №999 нет в базе (список Газпромнефть не обновляется).") || q.SearchURL != "https://yandex.ru/maps/?text="+q.Recipient+" "+q.Address {
 		t.Fatalf("вопрос: %+v", q)
 	}
 	if p, _ := e.svc.Pending(ctx, "tg:1"); p == nil || p.Question.Seq != 1 {
@@ -282,7 +303,7 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("ответ не на тот вопрос принят: %v", err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 1, Answer{Point: geo.Point{Lat: 56.2037, Lon: 36.8238}})
-	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Reason != "Точка без бренда, её нет в справочнике. Геокодер не нашёл дом." {
+	if err != nil || v.Question == nil || v.Question.Seq != 3 || v.Question.Reason != "Точка без бренда, её нет в справочнике. Геокодер не нашёл дом. Поиск организаций не нашёл АЗС." {
 		t.Fatalf("второй вопрос: %+v %v", v.Question, err)
 	}
 	v, err = e.svc.Answer(ctx, v.JobID, 3, Answer{Skip: true})
@@ -487,7 +508,61 @@ func TestGeocoder(t *testing.T) {
 		addr := fmt.Sprintf("Москва г, Тверская ул, дом № %d", i+1)
 		e.maps.places, e.maps.geoErr = map[string][]maps.Place{addr: tc.places}, tc.err
 		v, err := e.svc.create(ctx, "tg:1", doc(fmt.Sprint(400+i), [2]string{"Север Снаб=ООО", addr}))
-		if err != nil || v.Question == nil || v.Question.Reason != "Точка без бренда, её нет в справочнике. "+tc.reason {
+		if err != nil || v.Question == nil || v.Question.Reason != "Точка без бренда, её нет в справочнике. "+tc.reason+" Поиск организаций не нашёл АЗС." {
+			t.Errorf("%s: %+v %v", tc.reason, v.Question, err)
+		}
+	}
+}
+
+// A point the geocoder cannot place is searched as an organization by recipient and address,
+// as in the Yandex Maps search box; only a single fuel station is taken.
+func TestSuggest(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil)
+	fuel := geo.Point{Lat: 55.022875, Lon: 44.50224}
+	pt := [2]string{"Гладков Е.С.=ИП (Франшиза ГПН) №345", "Нижегородская обл, Лукояновский р-н, трасса Н.Новгород-Саранск"}
+	post := maps.Org{Tags: []string{"business", "post office"}, URI: "post"} // brought up by the postcode
+	e.maps.orgs = map[string][]maps.Org{pt[0] + " " + pt[1]: {post, {Tags: []string{"business", "gasstation"}, URI: "fuel"}}}
+	e.maps.located = map[string]geo.Point{"fuel": fuel, "post": {Lat: 55.03, Lon: 44.49}, "far": {Lat: 43.1, Lon: 131.9}}
+	v, err := e.svc.create(ctx, "tg:1", doc("500", pt))
+	if err != nil || v.Status != store.Running {
+		t.Fatalf("точка не взята из поиска организаций: %+v %v", v, err)
+	}
+	e.next(t)
+	if stops := e.maps.stops[0]; stops[0].Point != fuel {
+		t.Fatalf("точки в all-maps %+v", stops)
+	}
+	if m, _ := e.st.Manual(ctx, station.AddrKey(pt[1])); m == nil || m.Src != station.SrcGeocoder || m.Lat != fuel.Lat {
+		t.Fatalf("ручная точка из поиска организаций: %+v", m)
+	}
+	if v, err = e.svc.create(ctx, "tg:1", doc("501", pt)); err != nil || v.Status != store.Running || e.maps.searches != 1 {
+		t.Fatalf("сохранённая точка искалась снова: %+v %v, поисков %d", v, err, e.maps.searches)
+	}
+	e.next(t)
+
+	gas := func(uris ...string) []maps.Org {
+		var l []maps.Org
+		for _, u := range uris {
+			l = append(l, maps.Org{Tags: []string{"business", "gasstation"}, URI: u})
+		}
+		return l
+	}
+	for i, tc := range []struct {
+		orgs   []maps.Org
+		err    error
+		reason string
+	}{
+		{nil, nil, "Поиск организаций не нашёл АЗС."},
+		{[]maps.Org{post}, nil, "Поиск организаций не нашёл АЗС."},
+		{gas("fuel", "fuel2"), nil, "Поиск организаций нашёл АЗС: 2."},
+		{gas("far"), nil, "Поиск организаций нашёл АЗС в 6427 км от депо."},
+		{gas("lost"), nil, "Поиск организаций не ответил: неизвестный uri lost."},
+		{nil, errors.New("quota_exhausted"), "Поиск организаций не ответил: quota_exhausted."},
+	} {
+		addr := fmt.Sprintf("Москва г, Тверская ул, дом № %d", 10+i)
+		e.maps.orgs, e.maps.orgErr = map[string][]maps.Org{"Север Снаб=ООО " + addr: tc.orgs}, tc.err
+		v, err := e.svc.create(ctx, "tg:1", doc(fmt.Sprint(600+i), [2]string{"Север Снаб=ООО", addr}))
+		if err != nil || v.Question == nil || v.Question.Reason != "Точка без бренда, её нет в справочнике. Геокодер не нашёл дом. "+tc.reason {
 			t.Errorf("%s: %+v %v", tc.reason, v.Question, err)
 		}
 	}

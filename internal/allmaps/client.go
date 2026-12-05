@@ -59,7 +59,7 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 // Required lists the all-maps tools aquaroutes cannot work without and, where it matters, their module.
 // geocode must be the Yandex geocoder: only it reports an exact house match.
 // task_status is not listed separately: it exists whenever route_optimize does.
-var Required = []Requirement{{"route_optimize", ""}, {"route_links", ""}, {"maps_link", ""}, {"geocode", "yandex_geocoder"}}
+var Required = []Requirement{{"route_optimize", ""}, {"route_links", ""}, {"maps_link", ""}, {"geocode", "yandex_geocoder"}, {"suggest", "yandex_suggest"}}
 
 // Requirement is a required tool; a non-empty Module is the module it must work through.
 type Requirement struct{ Tool, Module string }

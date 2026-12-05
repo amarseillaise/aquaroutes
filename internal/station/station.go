@@ -42,7 +42,7 @@ func Label(id ID) string {
 type ID struct{ Brand, Num string }
 
 var (
-	reGPN    = regexp.MustCompile(`^Газпромнефть-центр=(\d+)`)
+	reGPN    = regexp.MustCompile(`^Газпромнефть-центр(?: [^=]+)?=(\d+)`) // a branch may follow: "Газпромнефть-центр Н.Новгород=126"
 	reLK     = regexp.MustCompile(`^Лукойл (\d{5})\b`)
 	reTN     = regexp.MustCompile(`^Татнефть-АЗС-[А-Яа-яЁё]+ №\s*(\d+)`)
 	reRNCode = regexp.MustCompile(`^[A-Z]{2}\d{3}$`)

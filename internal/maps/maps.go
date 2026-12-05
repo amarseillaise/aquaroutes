@@ -51,6 +51,12 @@ type Place struct {
 	Exact bool
 }
 
+// Org is an organization Yandex suggests for a search text; Locate turns its URI into coordinates.
+type Org struct {
+	Tags []string // object kind and activity: "business", "gasstation"
+	URI  string
+}
+
 // ErrTaskNotFound: all-maps does not know the task (expired or restarted), so send it again.
 var ErrTaskNotFound = errors.New("all-maps: задача не найдена")
 
@@ -60,4 +66,8 @@ type Maps interface {
 	RouteLinks(ctx context.Context, points []geo.Point) ([]Link, error)
 	SearchLink(ctx context.Context, text string) (string, error)
 	Geocode(ctx context.Context, address string) ([]Place, error)
+	// Orgs suggests organizations for a free text, as the Yandex Maps search box does.
+	Orgs(ctx context.Context, text string) ([]Org, error)
+	// Locate returns the point of an organization by its URI from Orgs.
+	Locate(ctx context.Context, uri string) (geo.Point, error)
 }

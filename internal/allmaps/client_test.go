@@ -42,7 +42,8 @@ func TestStatusAndCheckTools(t *testing.T) {
 	}
 	err = CheckTools(s, Required)
 	if err == nil || !strings.Contains(err.Error(), "maps_link недоступен: выключен в MAPS_MCP_DISABLE") ||
-		!strings.Contains(err.Error(), "geocode работает через модуль nominatim, нужен yandex_geocoder") {
+		!strings.Contains(err.Error(), "geocode работает через модуль nominatim, нужен yandex_geocoder") ||
+		!strings.Contains(err.Error(), "инструмента suggest нет") {
 		t.Fatalf("ошибка %v", err)
 	}
 	err = CheckTools(s, []Requirement{{"route_optimize", ""}, {"nope", ""}})

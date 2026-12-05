@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"aquaroutes/internal/geo"
@@ -141,5 +142,38 @@ func TestGeocode(t *testing.T) {
 	})
 	if _, err := c.Geocode(ctx, "x"); err == nil {
 		t.Fatal("ответ без precision принят")
+	}
+}
+
+func TestOrgsAndLocate(t *testing.T) {
+	ctx := context.Background()
+	c := fake(t, map[string]route{
+		"/v1/suggest": {`{"text":"Газпромнефть-центр Н.Новгород=229 607800, Лукояновский р-н","types":["biz"],"limit":10}`, 200,
+			`{"results":[{"title":"Отделение почтовой связи № 607800","tags":["business","post office"],"uri":"ymapsbm1://org?oid=1046977569"},
+			             {"title":"Газпромнефть","tags":["business","gasstation"],"uri":"ymapsbm1://org?oid=1314692502"}],
+			  "source":"yandex_suggest","attribution":"© Яндекс"}`},
+		"/v1/geocode": {`{"uri":"ymapsbm1://org?oid=1314692502"}`, 200,
+			`{"results":[{"name":"Газпромнефть","kind":"house","precision":"other","point":{"lat":55.022875,"lon":44.50224}}]}`},
+	})
+	orgs, err := c.Orgs(ctx, "Газпромнефть-центр Н.Новгород=229 607800, Лукояновский р-н")
+	want := []maps.Org{{Tags: []string{"business", "post office"}, URI: "ymapsbm1://org?oid=1046977569"},
+		{Tags: []string{"business", "gasstation"}, URI: "ymapsbm1://org?oid=1314692502"}}
+	if err != nil || !reflect.DeepEqual(orgs, want) {
+		t.Fatalf("%+v %v", orgs, err)
+	}
+	if p, err := c.Locate(ctx, "ymapsbm1://org?oid=1314692502"); err != nil || p != (geo.Point{Lat: 55.022875, Lon: 44.50224}) {
+		t.Fatalf("%+v %v", p, err)
+	}
+
+	// all-maps without uri in suggestions: Locate would have nothing to resolve, so it is an error.
+	c = fake(t, map[string]route{
+		"/v1/suggest": {`{"text":"x","types":["biz"],"limit":10}`, 200, `{"results":[{"title":"АЗС","tags":["gasstation"]}]}`},
+		"/v1/geocode": {`{"uri":"u"}`, 200, `{"results":[]}`},
+	})
+	if _, err := c.Orgs(ctx, "x"); err == nil || !strings.Contains(err.Error(), "нет uri") {
+		t.Fatalf("подсказка без uri: %v", err)
+	}
+	if _, err := c.Locate(ctx, "u"); err == nil || !strings.Contains(err.Error(), "объектов 0") {
+		t.Fatalf("пустой ответ по uri: %v", err)
 	}
 }

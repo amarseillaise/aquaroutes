@@ -271,6 +271,11 @@ func (s *Service) resolve(ctx context.Context, pts []invoice.Point, ids []statio
 				return nil, err
 			}
 		}
+		if jp.State == store.Pending {
+			if err := s.suggest(ctx, &jp); err != nil {
+				return nil, err
+			}
+		}
 		out[i] = jp
 	}
 	return out, nil
@@ -297,16 +302,68 @@ func (s *Service) geocode(ctx context.Context, p *store.Point) error {
 		p.Reason += " Геокодер не нашёл дом."
 	case len(exact) > 1:
 		p.Reason += fmt.Sprintf(" Геокодер нашёл домов: %d.", len(exact))
-	case geo.Distance(s.cfg.Depot, exact[0]) > MaxDepotDistance:
-		p.Reason += fmt.Sprintf(" Геокодер нашёл дом в %.0f км от депо.", geo.Distance(s.cfg.Depot, exact[0])/1000)
 	default:
-		if err := s.save(ctx, *p, exact[0], station.SrcGeocoder); err != nil {
-			return err
-		}
-		p.State, p.Lat, p.Lon, p.Reason = store.Resolved, exact[0].Lat, exact[0].Lon, ""
+		return s.accept(ctx, p, exact[0], "Геокодер нашёл дом")
 	}
 	return nil
 }
+
+// fuelTag is the Yandex tag of fuel stations. The points are fuel stations, and the filter drops
+// what else the text brings up, such as the post office of the postcode in the address.
+const fuelTag = "gasstation"
+
+// suggest looks a point up as an organization by recipient and address, as the Yandex Maps search
+// does (SPEC.md, 3.4): the answer is accepted only if Yandex suggests exactly one fuel station within
+// MaxDepotDistance. Otherwise the reason is appended and the driver is asked; a failure is such a reason too.
+func (s *Service) suggest(ctx context.Context, p *store.Point) error {
+	orgs, err := s.maps.Orgs(ctx, searchText(*p))
+	if err != nil {
+		slog.Warn("поиск организаций не ответил", "text", searchText(*p), "err", err)
+		p.Reason += " Поиск организаций не ответил: " + err.Error() + "."
+		return nil
+	}
+	var fuel []maps.Org
+	for _, o := range orgs {
+		if slices.Contains(o.Tags, fuelTag) {
+			fuel = append(fuel, o)
+		}
+	}
+	switch len(fuel) {
+	case 0:
+		p.Reason += " Поиск организаций не нашёл АЗС."
+		return nil
+	case 1:
+	default:
+		p.Reason += fmt.Sprintf(" Поиск организаций нашёл АЗС: %d.", len(fuel))
+		return nil
+	}
+	pt, err := s.maps.Locate(ctx, fuel[0].URI)
+	if err != nil {
+		slog.Warn("координаты организации не получены", "uri", fuel[0].URI, "err", err)
+		p.Reason += " Поиск организаций не ответил: " + err.Error() + "."
+		return nil
+	}
+	return s.accept(ctx, p, pt, "Поиск организаций нашёл АЗС")
+}
+
+// accept takes a point Yandex found for p unless it is farther than MaxDepotDistance from the depot,
+// then the reason says what was found and how far. The point is saved like a driver answer, with the
+// geocoder as its source: the coordinates come from the Yandex geocoder in both searches.
+func (s *Service) accept(ctx context.Context, p *store.Point, pt geo.Point, found string) error {
+	if d := geo.Distance(s.cfg.Depot, pt); d > MaxDepotDistance {
+		p.Reason += fmt.Sprintf(" %s в %.0f км от депо.", found, d/1000)
+		return nil
+	}
+	if err := s.save(ctx, *p, pt, station.SrcGeocoder); err != nil {
+		return err
+	}
+	p.State, p.Lat, p.Lon, p.Reason = store.Resolved, pt.Lat, pt.Lon, ""
+	return nil
+}
+
+// searchText is what Yandex is searched for: recipient and address, as if both lines were typed
+// into the Yandex Maps search; the address alone often finds only a district.
+func searchText(p store.Point) string { return p.Recipient + " " + p.Address }
 
 // save stores point coordinates from the driver or the geocoder (src) where the next lookup finds
 // them: a branded point as a station, an unbranded one as a manual point (SPEC.md, 3.5).
@@ -448,7 +505,7 @@ func (s *Service) present(ctx context.Context, id int64) (View, error) {
 			return View{}, fmt.Errorf("задание %d ждёт ответа, но вопросов нет", id)
 		}
 		q := &Question{JobID: j.ID, Seq: cur.Seq, Recipient: cur.Recipient, Address: cur.Address, Phone: cur.Phone, Comment: cur.Comment, Reason: cur.Reason}
-		if q.SearchURL, err = s.maps.SearchLink(ctx, cur.Address); err != nil {
+		if q.SearchURL, err = s.maps.SearchLink(ctx, searchText(*cur)); err != nil {
 			msg := "all-maps не дал ссылку поиска: " + err.Error()
 			if err := s.store.SetStatus(ctx, id, store.Failed, msg); err != nil {
 				return View{}, err
