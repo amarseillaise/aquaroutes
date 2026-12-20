@@ -223,8 +223,8 @@ func TestCreateRouteAndCache(t *testing.T) {
 	}
 	out := done.Output
 	// The fake route is reversed: Rosneft No. 4 is first, Lukoil is last.
-	// The list for the warehouse is the reverse of the route; an unbranded point is named by its recipient.
-	if want := "На среду 04.11.2026. Накладная №100\n\n1. Лукойл №69473\n2. Газпромнефть №253\n3. Север Снаб=ООО\n4. Роснефть №4\n\nГрузить с последнего"; out.Loading != want {
+	// The list for the warehouse is in route order, matching the PDF; an unbranded point is named by its recipient.
+	if want := "На среду 04.11.2026. Накладная №100\n\n1. Роснефть №4\n2. Север Снаб=ООО\n3. Газпромнефть №253\n4. Лукойл №69473\n\nГрузить с последнего"; out.Loading != want {
 		t.Errorf("погрузка:\n%s", out.Loading)
 	}
 	if !strings.Contains(out.Links, "https://yandex.ru/maps/?rtext=all") || out.FileName != "Маршрут 04.11.2026.pdf" || len(out.PDF) < 1000 {
